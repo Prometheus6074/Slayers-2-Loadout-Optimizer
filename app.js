@@ -619,9 +619,14 @@ $('o-res').addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return
 sdlg.addEventListener('click',e=>{if(e.target===sdlg||e.target.closest('[data-sd-x]'))sdlg.close()});
 $('set-btn').onclick=()=>setDlg.showModal();
 /* Export: everything the person has set up, as one .json file */
+/* the Settings checkboxes and the goal / lantern / weapon drop-downs as one object: saved on every change, and part of Export */
+const SET_KEY='ouwland-settings';
+function curSettings(){const s={};
+  ['onecat','owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);return s}
+const saveSet=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(curSettings()))}catch(e){}};
+setDlg.addEventListener('change',saveSet);$('goal').addEventListener('change',saveSet);
 function exportData(){
-  const ids=['onecat','owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'],sel=['goal','lantern','wsel'],settings={};
-  ids.forEach(i=>settings[i]=$(i).checked);sel.forEach(i=>settings[i]=$(i).value);
+  const settings=curSettings();
   const data={app:'Slayers 2 Loadout Optimizer',exported:new Date().toISOString(),
     settings,ownedItems:[...ownedSet].sort(),excluded:[...exSet].sort(),
     tierRefine:Object.fromEntries(DATA.items.filter(i=>ownedSet.has(i.n)).map(i=>[i.n,trOf(i)])),
@@ -658,11 +663,11 @@ $('import-file').addEventListener('change',e=>{const f=e.target.files[0];e.targe
   const r=new FileReader();r.onload=()=>importData(String(r.result));r.onerror=()=>alert('Could not read that file.');r.readAsText(f)});
 setDlg.addEventListener('click',e=>{if(e.target===setDlg||e.target.closest('[data-dlg-close]'))setDlg.close()});
 syncOwn();syncEx();ruPage();renderLoBar();route();
-/* the checkboxes and drop-downs are not saved between visits, so an import passes them over for this one start */
-try{const s=JSON.parse(sessionStorage.getItem(IMP_KEY));sessionStorage.removeItem(IMP_KEY);
+/* put back the settings saved on the last visit, or the ones an import passed over for this start; the lantern and weapon lists only exist after a run */
+try{const s=JSON.parse(sessionStorage.getItem(IMP_KEY)||localStorage.getItem(SET_KEY));sessionStorage.removeItem(IMP_KEY);
   if(s&&typeof s==='object'){
     ['onecat','owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
     if(typeof s.goal==='string'&&[...$('goal').options].some(o=>o.value===s.goal))$('goal').value=s.goal;
     run();/* fills the lantern and weapon lists */
     ['lantern','wsel'].forEach(i=>{if(typeof s[i]==='string'&&[...$(i).options].some(o=>o.value===s[i]))$(i).value=s[i]});
-    run()}}catch(e){}
+    run();saveSet()}}catch(e){}

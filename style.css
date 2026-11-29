@@ -32,10 +32,6 @@ fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}
 .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:12px}
 .head h2{font-size:22px}
 .slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin-bottom:16px}
-.slot{background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--rc,var(--line));border-radius:4px 4px 10px 10px;padding:12px;display:grid;gap:6px;align-content:start}
-.slot .k{font-size:12px;color:var(--mute)}
-.slot h3{font-size:18px;font-weight:800}
-.tags{display:flex;flex-wrap:wrap;gap:4px}
 .tag{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--mute)}
 .tag.own{color:var(--good);border-color:var(--good)}
 .tag.set{color:var(--gold);border-color:var(--gold)}
@@ -83,7 +79,6 @@ tr.key td{background:var(--soft);font-weight:600}
 .qx{display:flex;align-items:center;gap:6px;margin-top:4px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);cursor:pointer}
 .exnote{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
 
-.slot .ic{float:right;width:44px;height:44px;margin:0 0 6px 8px;object-fit:contain}
 
 /* My items: one tile per item, coloured by the game's rarity */
 .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:14px}

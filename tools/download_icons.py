@@ -1,7 +1,7 @@
-"""Download every icon listed in data.js (items, stats, runes) and tree.js (Skill Tree nodes) into ./icons/<id>.png.
+"""Download every icon listed in data.js (items, stats, runes) and tree.js (Skill Tree nodes) into ./icons/<id>.webp.
 
 Run from anywhere:  python tools/download_icons.py
-Uses only the Python standard library. Safe to rerun: icons you already have are skipped.
+Needs Pillow (pip install pillow); everything else is the standard library. Safe to rerun: icons you already have are skipped.
 
 How it works
   1. Asks the Roblox thumbnail API for each icon (fast, batched).
@@ -9,7 +9,7 @@ How it works
      Decal assets that the thumbnail API refuses) is fetched straight from Roblox's
      asset-delivery API instead.
 """
-import json, os, re, sys, time, urllib.request, urllib.parse, urllib.error
+import io, json, os, re, sys, time, urllib.request, urllib.parse, urllib.error
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_JS = os.path.join(ROOT, "data.js")
@@ -56,8 +56,9 @@ def is_image(b):
 
 
 def save(i, data):
-    with open(os.path.join(ICON_DIR, f"{i}.png"), "wb") as out:
-        out.write(data)
+    from PIL import Image  # 256 colours + lossless WebP keeps icons small; matches the existing ones
+    img = Image.open(io.BytesIO(data)).convert("RGBA").quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    img.save(os.path.join(ICON_DIR, f"{i}.webp"), "WEBP", lossless=True, method=6)
 
 
 def fetch_asset(asset_id, depth=0):
@@ -131,7 +132,7 @@ def main():
                  | {str(k["ic"]) for k in data.get("runes", {}).get("kinds", {}).values() if k.get("ic")}
                  | {str(b["ic"]) for b in tree["b"] if b.get("ic")})
     os.makedirs(ICON_DIR, exist_ok=True)
-    todo = [i for i in ids if not os.path.exists(os.path.join(ICON_DIR, f"{i}.png"))]
+    todo = [i for i in ids if not os.path.exists(os.path.join(ICON_DIR, f"{i}.webp"))]
     print(f"{len(ids)} icons in data.js (items, stats, runes) + tree.js, {len(todo)} to download")
     if not todo:
         print("Nothing to do.")

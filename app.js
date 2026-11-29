@@ -277,7 +277,7 @@ function run(){
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
       const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};
-  const sr=ST.map((k,d)=>[k,d]).sort((a,b)=>sRank(a[0])-sRank(b[0])).filter(([k,d])=>k!=='Max Health Factor'&&(TD[d]||(!emp&&TCD[d]))).map(([k,d])=>li(esc(k),fv(k,d,TD,mT),fdl(k,d,TD,TCD,mT,mC),false,`<span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.png" alt="" onerror="this.remove()">`:''}</span>`,` data-stat="${attr(k)}" role="button" tabindex="0" title="Show where this comes from"`)).join('');
+  const sr=ST.map((k,d)=>[k,d]).sort((a,b)=>sRank(a[0])-sRank(b[0])).filter(([k,d])=>k!=='Max Health Factor'&&(TD[d]||(!emp&&TCD[d]))).map(([k,d])=>li(esc(k),fv(k,d,TD,mT),fdl(k,d,TD,TCD,mT,mC),false,`<span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span>`,` data-stat="${attr(k)}" role="button" tabindex="0" title="Show where this comes from"`)).join('');
   out.innerHTML=`<div class="head"><h2>Best ${set.length} for ${g[0].toLowerCase()}</h2><button type="button" class="btn pri" id="lo-equip" title="Equip suggested set to ${attr(loName(LO.sel))}">Equip to ${esc(loName(LO.sel))}</button></div>
   ${exNote}${res.cut?'<p class="warn">Search hit its time limit, so this may not be the exact best set.</p>':''}
   <div class="slots cat-grid">${set.map(card).join('')}</div>
@@ -290,8 +290,8 @@ function run(){
 let tm;document.addEventListener('change',()=>{clearTimeout(tm);tm=setTimeout(run,120)});
 
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
-/* item picture from icons/<id>.png (made by tools/download_icons.py); removed again if the file is missing */
-const ico=it=>it&&it.ic?`<img class="ic" src="icons/${it.ic}.png" alt="" loading="lazy" onerror="this.remove()">`:'';
+/* item picture from icons/<id>.webp (made by tools/download_icons.py); removed again if the file is missing */
+const ico=it=>it&&it.ic?`<img class="ic" src="icons/${it.ic}.webp" alt="" loading="lazy" onerror="this.remove()">`:'';
 const dot=it=>`<span style="color:${RC[it.r]||RC[1]}" aria-hidden="true">●</span>`;
 let dirty=true,view='opt',exOnly=false;
 const ownAgain=()=>{clearTimeout(tm);tm=setTimeout(run,120)};
@@ -313,7 +313,7 @@ const pgSecs=[...document.querySelectorAll('#items-cats .cat')];
 /* detail window: shown only while an item is selected, laid out like the game's item tooltip */
 const gfmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen/.test(k))return(Math.round((1+v)*10000)/10000)+'x';
   if(k==='Crit Chance'||k==='Crit Resistance'){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}const x=Math.round(v*100)/100;return(x>0?'+':'')+x};
-const stRow=(k,v)=>`<li><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.png" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i>(${esc(k)})</i></li>`;
+const stRow=(k,v)=>`<li><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i>(${esc(k)})</i></li>`;
 const stList=o=>{const ks=Object.keys(o).filter(k=>o[k]);return ks.length?`<ul class="d-st">${ks.map(k=>stRow(k,o[k])).join('')}</ul>`:'<p class="hint">No stats.</p>'};
 const opts=(a,v)=>a.map(x=>`<option value="${x[0]}"${x[0]===v?' selected':''}>${x[1]}</option>`).join('');
 function selectItem(i){sel=i===sel?-1:i;if(sel>=0&&!ENT[sel].T){const r=trOf(ENT[sel].it);dT=r.t;dR=r.rf}renderDetail()}
@@ -439,7 +439,7 @@ const skAmt=(b,x)=>b.pc?'+'+R6(Math.round(x*1000)/10)+'%':'+'+R6(Math.round(x*10
 const skLvl=(b,n)=>b.st.slice(0,n).reduce((a,s)=>a+(s.s[Object.keys(b.st[0].s)[0]]||0),0);
 const skGrps=()=>[...new Set(TB.map(b=>b.grp))];
 function skCardHtml(b){
-  const tog=b.st.length===1&&!b.asc,n=b.st.length,pic=`<span class="tr-pic"><b aria-hidden="true">${esc(b.n[0])}</b>${b.ic?`<img class="tr-ic" src="icons/${b.ic}.png" alt="" loading="lazy" onload="this.previousElementSibling.remove()" onerror="this.remove()">`:''}</span>`;
+  const tog=b.st.length===1&&!b.asc,n=b.st.length,pic=`<span class="tr-pic"><b aria-hidden="true">${esc(b.n[0])}</b>${b.ic?`<img class="tr-ic" src="icons/${b.ic}.webp" alt="" loading="lazy" onload="this.previousElementSibling.remove()" onerror="this.remove()">`:''}</span>`;
   /* one-level nodes: an On/Off switch in the header row, level with the skill name. Others: a thin grey line with a thin vertical mark for every step */
   const sw=tog?`<label class="row tr-sw"><span data-sw></span><input type="checkbox" data-sk="${attr(b.id)}" aria-label="${attr(b.n)}"></label>`:'';
   const rng=tog?'':`<div class="tr-rng"><span class="tr-ticks" aria-hidden="true">${Array.from({length:n+1},(_,k)=>`<i style="left:${k/n*100}%"></i>`).join('')}</span><input type="range" min="0" max="${n}" step="1" value="0" data-sk="${attr(b.id)}" aria-label="${attr(b.n)} level"></div>`;
@@ -512,8 +512,8 @@ function route(){const h=location.hash,pg=h==='#my-items',tr=h==='#skill-tree',o
   if(op&&dirty){dirty=false;run()}}
 window.addEventListener('hashchange',()=>{route();window.scrollTo(0,0)});
 /* Runes on My items: a tile for every owned rune, an Add rune button, and a window to type a rune's stats in (styled like Genshin Optimizer's stat rows: icon + name, then the value) */
-const siImg=k=>DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.png" alt="" onerror="this.remove()">`:'';
-const ruImg=kind=>{const K=RUD.kinds[kind];return K&&K.ic?`<img class="ic" src="icons/${K.ic}.png" alt="" loading="lazy" onerror="this.remove()">`:''};
+const siImg=k=>DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:'';
+const ruImg=kind=>{const K=RUD.kinds[kind];return K&&K.ic?`<img class="ic" src="icons/${K.ic}.webp" alt="" loading="lazy" onerror="this.remove()">`:''};
 const ruRg=(k,rar)=>{const[x,y]=ruRange(k,rar);return ruShow(k,x)+' – '+ruShow(k,y)};
 const ownText=()=>DATA.items.filter(i=>ownedSet.has(i.n)).length+' of '+DATA.items.length+' items owned · '+TT.filter(t=>TOWN.has(t.i)).length+' of '+TT.length+' titles unlocked · '+RUNES.length+' rune'+(RUNES.length===1?'':'s');
 const ruTile=r=>{const v=ruVec(r),o={};ST.forEach((k,d)=>{if(v[d])o[k]=v[d]});
@@ -595,7 +595,7 @@ function sdList(k,rows,hi){
   return`<ul class="sd-rows">${rows.map(r=>`<li><span class="sd-l">${esc(r.l)}${r.det?`<small>${esc(r.det)}</small>`:''}</span><b class="num">${sdNum(k,r.v,1)}</b><span class="sd-bar"><i style="width:${Math.max(3,Math.round(Math.abs(r.v)/mx*100))}%"></i></span></li>`
     +r.sub.map(s=>`<li class="sd-sub"><span>${esc(s.l)}</span><b class="num">${sdNum(k,s.v,1)}</b><span></span></li>`).join('')).join('')}</ul>`}
 function sdHtml(k){
-  const d=I[k],B=brk,ch=CHAIN[k],hi=HI[d],ic=DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.png" alt="" onerror="this.remove()">`:'';
+  const d=I[k],B=brk,ch=CHAIN[k],hi=HI[d],ic=DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:'';
   let rows=sdRows(k);const baseV=ch?ch.base():0;
   if(baseV)rows=[{l:'Base',det:'',v:baseV,sub:[]},...rows];
   const added=hi?rows.reduce((m,r)=>Math.max(m,r.v),0):R6(rows.reduce((s,r)=>s+r.v,0));

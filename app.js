@@ -110,7 +110,10 @@ const prSave=()=>{try{localStorage.setItem(PR_KEY,JSON.stringify(PR))}catch(e){}
 function prSide(s){const o={};for(let i=0;i<PR[s];i++){const x=PROG.levels[i][s==='Slayer'?'s':'d'];for(const k in x)o[k]=(o[k]||0)+x[k]}for(const k in o)o[k]=R6(o[k]);return o}
 function prStats(){const o={};prSides().forEach(s=>{const x=prSide(s);for(const k in x)o[k]=(o[k]||0)+x[k]});for(const k in o)o[k]=R6(o[k]);return o}
 function skAll(){const o=skStats(),q=prStats(),c=CL&&clBy[CL]?clBy[CL].s:{};for(const k in q)o[k]=R6((o[k]||0)+q[k]);for(const k in c)o[k]=R6((o[k]||0)+c[k]);return o}/* tree + Progress + Clan */
-/* the weapon's mastery multiplier on hit damage. The base hit here is the basic attack (M1) damage, so it uses the basic-attack multiplier 1 + level * m1 / div */
+/* M1 damage = (M1BASE * mastery + Additional Damage) * (1 + Additional Damage Factor) * M1K. Fitted to three in-game readings (124.39, 88.88, 78.39 at sword mastery 400):
+   M1BASE is gameSettings.BaseStats.M1Damage; mastery multiplies only that base, not Additional Damage; M1K is an unexplained constant +12% that matched all three readings. */
+const M1BASE=3,M1K=1.12,CRITBASE=0.5;/* CRITBASE is gameSettings.CritDamageBonus: a crit is M1 * (1 + 0.5 + Crit Damage Factor). Matches an in-game crit of 247.78 on a 124.39 hit */
+/* the weapon's mastery multiplier on the base M1 damage: the basic-attack multiplier 1 + level * m1 / div */
 const msLv=n=>{const m=MASTERY.of[n];return m?Math.min(MASTERY.max,Math.max(0,Math.floor(+MS[m])||0)):0};
 const msBasic=l=>1+l*MASTERY.m1/MASTERY.div,msSkill=l=>1+l/MASTERY.div,msMul=n=>msBasic(msLv(n));
 const SKFOLD=['Additional Damage','Crit Chance','Crit Damage Factor','Max Health'];/* these four are folded into the four base fields; every other tree stat is added to each set */
@@ -123,17 +126,77 @@ let last=null,lastEx=null;/* the suggestion on screen, so "Equip" knows what to 
 let brk=null;/* what the Stat totals on screen were built from, so a click on a stat can show where its number came from */
 function metrics(T,p){
   const g=n=>T[I[n]];
-  const hit=(p.base+g('Additional Damage'))*(1+g('Additional Damage Factor'))*(p.mm||1);
-  const cp=Math.min(1,Math.max(0,p.cc+g('Crit Chance'))),m=1+p.cb+g('Crit Damage Factor');
+  const hit=(M1BASE*(p.mm||1)+p.base+g('Additional Damage'))*(1+g('Additional Damage Factor'))*M1K;
+  const cp=Math.min(1,Math.max(0,p.cc+g('Crit Chance'))),m=1+CRITBASE+p.cb+g('Crit Damage Factor');
   const hp=(p.hp+g('Max Health'))*(1+g('Max Health Factor'));
   const r=g('Damage Reduction Factor'),eff=r<=.4?r:.4+.2*(1-Math.exp(-(r-.4)/.2));
   let s=g('Movement Speed Factor');if(s>.25)s=.25+(s-.25)*.4;
-  return{hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),cp,m}}
-function hitSizes(){const lo=Math.max(1,nz('dlo',5)),hi=Math.max(lo,nz('dhi',500)),n=9;return Array.from({length:n},(_,i)=>lo*Math.pow(hi/lo,i/(n-1)))}
+  return{hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:1-Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)/h),0)/p.hs.length),cp,m}}
+function hitSizes(){const lo=5,hi=500,n=9;return Array.from({length:n},(_,i)=>lo*Math.pow(hi/lo,i/(n-1)))}
 function params(){const a=skBase();return{hs:hitSizes(),base:a.base,cc:a.cc,cb:a.cb,hp:a.hp,sta:TREE.base.sta,bp:TREE.base.block,goal:$('goal').value,
   w:ST.map(k=>Math.max(0,parseFloat(document.querySelector(`[data-w="${k}"]`).value)||0))}}
 function scorer(p){return p.goal==='custom'?T=>T.reduce((a,x,d)=>a+x*p.w[d],0):T=>metrics(T,p)[p.goal]}
-function solve(C,f,S,oneCat,fs,base,TQ,lb,RQ){
+/* ---------- Generate build: live percentage, spinner and a green tick when done ----------
+   The search runs in short slices (GEN_SLICE ms) and hands the page back to the browser between them, so it can repaint and the number can move.
+   GEN.p is how far the whole run has got (0..1). The button shows it eased, and it never goes backwards. GEN.tok numbers the runs: a newer run cancels an older one. */
+const GEN={tok:0,p:0,a:0,b:1,due:0,on:false,fin:false,shown:0,raf:0,timer:0,n:null,
+  scope(a,b){GEN.a=a;GEN.b=b},/* the part of the whole run (0..1) that the step now running covers */
+  set(f){const p=GEN.a+(GEN.b-GEN.a)*f;if(p>GEN.p)GEN.p=p}};
+const GEN_SLICE=12,GEN_DONE_MS=3500,GEN_CANCEL={};/* the tick stays 3.5 s */
+const gfxBtn=$('gen-btn'),gfxSr=document.createElement('span');
+const GEN_RUN='<span class="gfx-sp" aria-hidden="true"></span><span class="gfx-l">Generating\u2026</span><span class="gfx-n">0%</span>';
+const GEN_OK='<svg class="gfx-ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="gfx-l">Build ready</span>';
+{const st=document.createElement('style');st.textContent=`
+.gfx-btn{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.gfx-btn::before{content:"";position:absolute;inset:0;background:#7b808a;transform:scaleX(var(--gp,0));transform-origin:left;opacity:0;pointer-events:none;transition:opacity .15s}
+.gfx-btn.gfx-run::before{opacity:1}
+.gfx-btn>*{position:relative}
+#gen-btn.gfx-run[disabled]{opacity:1;cursor:progress}
+.gfx-sp{width:14px;height:14px;flex:none;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:gfx-spin .75s linear infinite}
+.gfx-n{min-width:4ch;text-align:left;font-variant-numeric:tabular-nums}
+.gfx-ck{width:16px;height:16px;flex:none}
+.gfx-ck path{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;animation:gfx-draw .3s ease-out forwards}
+.gfx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@keyframes gfx-spin{to{transform:rotate(360deg)}}
+@keyframes gfx-draw{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.gfx-sp{animation-duration:2s}.gfx-ck path{animation:none;stroke-dashoffset:0}}`;
+document.head.appendChild(st)}
+gfxBtn.classList.add('gfx-btn');gfxSr.className='gfx-sr';gfxSr.setAttribute('role','status');document.body.appendChild(gfxSr);
+function gfxLock(){/* the button keeps one width through idle / generating / done, so nothing next to it shifts */
+  gfxBtn.style.minWidth='';const w=gfxBtn.offsetWidth;if(!w)return;
+  const c=gfxBtn.cloneNode(false);c.removeAttribute('id');c.className+=' gfx-run';c.innerHTML=GEN_RUN.replace('0%','100%');
+  c.style.cssText='position:absolute;visibility:hidden;left:0;top:0;min-width:0';gfxBtn.parentNode.appendChild(c);
+  const m=Math.max(w,c.offsetWidth);c.remove();gfxBtn.style.minWidth=m+'px'}
+gfxLock();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(gfxLock);
+const yieldUI=(()=>{let q=[],ch=null;try{ch=new MessageChannel();ch.port1.onmessage=()=>{const a=q;q=[];a.forEach(r=>r())}}catch(e){}
+  return()=>new Promise(r=>{if(ch){q.push(r);ch.port2.postMessage(0)}else setTimeout(r,0)})})();/* a macrotask, so the browser gets to paint (and it is not throttled in a background tab) */
+const paintFrame=()=>new Promise(r=>{let d=0;const f=()=>{if(!d){d=1;r()}};requestAnimationFrame(()=>setTimeout(f,0));setTimeout(f,60)});/* resolves once "0%" has really been drawn */
+async function genYield(tok){await yieldUI();if(GEN.tok!==tok)throw GEN_CANCEL;GEN.due=performance.now()+GEN_SLICE}
+function genFrame(){
+  if(!GEN.on)return;
+  const goal=GEN.fin?100:Math.min(99,GEN.p*100),k=GEN.fin?.35:.2;/* never shows 100% until the build is really done */
+  GEN.shown=goal-GEN.shown<.4?Math.max(GEN.shown,goal):GEN.shown+(goal-GEN.shown)*k;
+  if(GEN.n)GEN.n.textContent=Math.round(GEN.shown)+'%';
+  gfxBtn.style.setProperty('--gp',(GEN.shown/100).toFixed(3));
+  GEN.raf=requestAnimationFrame(genFrame)}
+function genStart(){
+  clearTimeout(GEN.timer);cancelAnimationFrame(GEN.raf);
+  if(!gfxBtn.style.minWidth)gfxLock();
+  Object.assign(GEN,{p:0,a:0,b:1,shown:0,fin:false,on:true,due:performance.now()+GEN_SLICE});
+  gfxBtn.disabled=true;gfxBtn.classList.remove('gfx-done');gfxBtn.classList.add('gfx-run');gfxBtn.setAttribute('aria-busy','true');
+  gfxBtn.innerHTML=GEN_RUN;GEN.n=gfxBtn.querySelector('.gfx-n');gfxBtn.style.setProperty('--gp',0);gfxSr.textContent='Generating build';
+  GEN.raf=requestAnimationFrame(genFrame)}
+function genIdle(){clearTimeout(GEN.timer);gfxBtn.classList.remove('gfx-run','gfx-done');gfxBtn.removeAttribute('aria-busy');gfxBtn.disabled=false;gfxBtn.textContent='Generate build'}
+function genEnd(ok){/* ok: a build was drawn. If not (nothing matched, or an error) the button just goes back to normal */
+  if(!ok){GEN.on=false;cancelAnimationFrame(GEN.raf);genIdle();return}
+  GEN.fin=true;/* ease up to 100%, hold a moment, then the green tick for GEN_DONE_MS */
+  GEN.timer=setTimeout(()=>{GEN.on=false;cancelAnimationFrame(GEN.raf);
+    gfxBtn.classList.remove('gfx-run');gfxBtn.classList.add('gfx-done');gfxBtn.disabled=false;gfxBtn.removeAttribute('aria-busy');
+    gfxBtn.innerHTML=GEN_OK;gfxSr.textContent='Build ready';GEN.timer=setTimeout(genIdle,GEN_DONE_MS)},450)}
+/* what an item clashes on: its exclusivity key (a coat and a belt share the Haori category but fit together) or, without one, its category */
+const ck=c=>c.x||'c:'+c.k;
+async function solve(C,f,S,fs,base,TQ,lb,RQ){
+  const tok=GEN.tok;if(performance.now()>GEN.due)await genYield(tok);/* many short searches in a row still give the page a turn */
   base=base||new Array(D).fill(0);TQ=TQ||0;RQ=RQ||0;
   const N=C.length,gp=c=>c.R?2:c.T?1:0,KS=[5,TSLOTS,Math.max(1,RQ)];/* group 0 = items, 1 = titles, 2 = runes */
   C.forEach(c=>c.sc=f(total([base,c.v])));C.sort((a,b)=>b.sc-a.sc);
@@ -144,38 +207,57 @@ function solve(C,f,S,oneCat,fs,base,TQ,lb,RQ){
   const tops=[0,1,2].map(mk),cnt=[0,1,2].map(g=>{const a=new Array(N+1).fill(0);for(let i=N-1;i>=0;i--)a[i]=a[i+1]+(gp(C[i])===g?1:0);return a});
   const ub=(T,i,r)=>{const U=T.slice();for(let d=0;d<D;d++)for(let g=0;g<3;g++){const t=tops[g][i][d];if(HI[d]){if(t.length&&t[0]>U[d])U[d]=t[0]}else for(let q=0;q<r[g]&&q<t.length;q++)U[d]+=t[q]}return f(U)};
   let best=lb===undefined?-1:lb,bs=null,nodes=0,cut=false;const used=new Set();
-  const keys=c=>{const k=[];if(oneCat)k.push('c:'+c.k);if(c.x)k.push(c.x);return k};
+  const keys=c=>[ck(c)];
   if(fs)keys(fs).forEach(k=>used.add(k));
   const set=fs?[fs]:[],r=[S-(fs?1:0),TQ,RQ];/* r = slots still to fill in each group */
-  (function dfs(i,T){
+  /* progress: [a,b] is the share of this search that the branch being walked stands for. Branch j of n holds (n-j)^k - (n-j-1)^k of the n^k ways to pick k more,
+     so the share is split that way (the first branches are the big ones). pa only ever rises. */
+  let pa=0;
+  function* dfs(i,T,a,b){
     if(!r[0]&&!r[1]&&!r[2]){const s=f(T);if(s>best){best=s;bs=set.slice()}return}
+    const n=N-i,k=r[0]+r[1]+r[2];
     for(let j=i;j<N;j++){
       if(cnt[0][j]<r[0]||cnt[1][j]<r[1]||cnt[2][j]<r[2])break;
       if(++nodes>3e6){cut=true;return}
+      if((nodes&255)===0&&performance.now()>GEN.due){GEN.set(pa);yield}/* out of time for this slice: let the page paint, then carry on */
       if(ub(T,j,r)<=best+1e-12)break;
       const c=C[j],g=gp(c);
-      if(g){if(!r[g])continue;r[g]--;set.push(c);dfs(j+1,total([T,c.v]));set.pop();r[g]++}
+      if(g){if(!r[g])continue;const lo=a+(b-a)*(1-Math.pow((N-j)/n,k)),hi=a+(b-a)*(1-Math.pow((N-j-1)/n,k));pa=lo;r[g]--;set.push(c);yield*dfs(j+1,total([T,c.v]),lo,hi);set.pop();r[g]++}
       else{if(!r[0])continue;const ks=keys(c);if(ks.some(k=>used.has(k)))continue;
-        ks.forEach(k=>used.add(k));r[0]--;set.push(c);dfs(j+1,total([T,c.v]));set.pop();r[0]++;ks.forEach(k=>used.delete(k))}
+        const lo=a+(b-a)*(1-Math.pow((N-j)/n,k)),hi=a+(b-a)*(1-Math.pow((N-j-1)/n,k));pa=lo;
+        ks.forEach(k=>used.add(k));r[0]--;set.push(c);yield*dfs(j+1,total([T,c.v]),lo,hi);set.pop();r[0]++;ks.forEach(k=>used.delete(k))}
       if(cut)return}
-  })(0,total(fs?[base,fs.v]:[base]));
+  }
+  const it=dfs(0,total(fs?[base,fs.v]:[base]),0,1);
+  while(!it.next().done)await genYield(tok);
+  GEN.set(1);
   return{set:bs,cut}}
 const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen|Crit/.test(k)&&!/^Max(?! Health Factor)|Block Points/.test(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
 /* order of the Stat totals list, the same as the game's stat screen read left to right, top to bottom; stats not listed follow in their usual order and Sun Immunity is last */
 const SORD=['Max Health','Damage Reduction','Damage Reduction Factor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
 const sRank=k=>k==='Sun Immunity'?1e3:SORD.includes(k)?SORD.indexOf(k):SORD.length;
 const n2=(x,d=1)=>(Math.round(x*10**d)/10**d).toLocaleString('en',{maximumFractionDigits:d});
-const GOALS={exp:['Damage per hit (with crits)',v=>n2(v,2)],hit:['Hit damage',v=>n2(v,2)],crit:['Crit hit damage',v=>n2(v,2)],hp:['Max HP',v=>n2(v,0)],def:['Defense (hits you can take, any hit size)',v=>n2(v,2)],sta:['Max stamina',v=>n2(v,0)],spd:['Movement speed',v=>'×'+n2(v,3)],custom:['Custom score',v=>n2(v,2)]};
-function run(){
-  last=null;
+const GOALS={exp:['Average damage',v=>n2(v,2)],hit:['Non-CRIT hit damage',v=>n2(v,2)],crit:['CRIT hit damage',v=>n2(v,2)],hp:['Max HP',v=>n2(v,0)],def:['Survivability (hits you can take, any hit size)',v=>n2(v,2)],dr:['Damage reduction',v=>n2(v*100,1)+'%'],spd:['Movement speed',v=>'×'+n2(v,3)],custom:['Custom score',v=>n2(v,2)]};
+const LAST_KEY='s2lo-last-build';/* the last suggested build, kept so a refresh shows it again without searching */
+function lastSave(set,tis,rus,wch,p){try{localStorage.setItem(LAST_KEY,JSON.stringify({goal:p.goal,dlo:$('dlo').value,dhi:$('dhi').value,w:p.w,items:set.map(c=>c.n),titles:tis.map(c=>c.i),runes:rus.map(c=>c.id),weapon:wch?wch.n:null}))}catch(e){}}
+function lastLoad(){try{const o=JSON.parse(localStorage.getItem(LAST_KEY));return o&&Array.isArray(o.items)&&Array.isArray(o.titles)&&Array.isArray(o.runes)?o:null}catch(e){return null}}
+/* run(true) = make a build, with the button showing progress; anything else (lists refresh, 'restore') is instant, as before */
+async function run(force){
+  if(force!==true)return runCore(force);
+  const tok=++GEN.tok;genStart();await paintFrame();
+  if(GEN.tok!==tok)return;/* a newer run took over while "0%" was being drawn */
+  try{const ok=await runCore(true);if(GEN.tok===tok)genEnd(ok===true)}
+  catch(e){if(e===GEN_CANCEL)return;if(GEN.tok===tok)genEnd(false);throw e}}
+async function runCore(force){/* without force only the setting lists are refreshed; a build is made only when the person asks for one */
   const p=params(),f=scorer(p),fOf=w=>scorer({...p,mm:w?msMul(w.n):1});let F=f;/* F scores with the mastery of the weapon being tried; f (no mastery) only decides which stats matter */
-  for(const[id,sh]of[['f-hp',['def']],['f-cus',['custom']]])$(id).classList.toggle('hide',!sh.includes(p.goal));/* base damage / crit / HP come from the Skill Tree, so only the Defense and custom-weight fields ever show */
-  $('f-rng').classList.toggle('hide',p.goal!=='def');
+  for(const[id,sh]of[['f-hp',[]],['f-cus',['custom']]])$(id).classList.toggle('hide',!sh.includes(p.goal));/* base damage / crit / HP come from the Skill Tree, so only the Defense and custom-weight fields ever show */
+  $('f-rng').classList.add('hide');/* Smallest / Biggest hit are hidden; the defaults (5 and 500) always apply */
   let base0=DATA.items.filter(i=>!isW(i)),wb0=DATA.items.filter(i=>isW(i)&&(!i.rq||i.rq.includes(RACE)));
   if(exSet.size){base0=base0.filter(i=>!exSet.has(i.n));wb0=wb0.filter(i=>!exSet.has(i.n))}
   const items=$('owned').checked?base0.filter(i=>ownedSet.has(i.n)):base0;
   let C=items.map(i=>({...i,v:itv(i)})),fi=null,L=[];
-  const on=$('lant').checked,auto=on&&$('lcalc').checked,sel=$('lantern'),oc=$('onecat').checked;
+  const on=$('lant').checked,auto=on&&$('lcalc').checked,sel=$('lantern');
+  if(!on)$('lcalc').checked=false;/* a child toggle follows its parent: parent off means child off and hidden */
   $('l-calc').classList.toggle('hide',!on);$('l-lant').classList.toggle('hide',!on||auto);
   if(on){
     L=items.filter(i=>i.s.Illumination>0).sort((a,b)=>b.s.Illumination-a.s.Illumination||a.n.localeCompare(b.n));
@@ -188,6 +270,7 @@ function run(){
   /* toolbar weapon: one choice outside the 5 item slots, picked by hand or by the calculation */
   const wOn=$('wpn').checked,wAuto=wOn&&$('wcalc').checked,wsel=$('wsel'),wv=i=>({...i,v:itv(i)}),
     wl=wOn?($('owned').checked?wb0.filter(i=>ownedSet.has(i.n)):wb0).slice().sort((a,b)=>b.r-a.r||a.n.localeCompare(b.n)):[];
+  if(!wOn)$('wcalc').checked=false;
   $('l-wcalc').classList.toggle('hide',!wOn);$('l-wsel').classList.toggle('hide',!wOn||wAuto);
   let fw=null;
   if(wOn){const sig=wl.map(i=>i.n).join('|');
@@ -196,24 +279,34 @@ function run(){
       if(!wl.length)wsel.add(new Option('No weapon matches the filters',''));
       if(wl.some(i=>i.n===keep))wsel.value=keep}
     if(!wAuto){const x=wl.find(i=>i.n===wsel.value);fw=x?wv(x):null}}
+  if(!$('tit').checked)$('town').checked=false;
+  $('l-town').classList.toggle('hide',!$('tit').checked);
+  if(!force){syncLoBar();return}
+  last=null;
   const mw=i=>msMul(i.n),pruneW=a=>a.filter((x,i)=>!a.some((y,j)=>j!==i&&mw(y)>=mw(x)&&y.v.every((q,d)=>q>=x.v[d])&&(mw(y)>mw(x)||y.v.some((q,d)=>q>x.v[d])||j<i)));
   const tOn=$('tit').checked,rOn=$('runes-on').checked,SKV=skVecs(),BASE=total([tOn?collVec():new Array(D).fill(0),SKV.rv]);let TP=[],RP=[];
-  $('l-town').classList.toggle('hide',!tOn);
   if(tOn){const own=$('town').checked;
     const cand=TT.filter(t=>Object.keys(t.b).length&&!exSet.has('t:'+t.i)&&(!own||TOWN.has(t.i))).map(t=>({T:1,i:t.i,n:t.n,k:'Title',r:TR[t.r]||1,rar:t.r,lock:!TOWN.has(t.i),v:tvec(TOWN.has(t.i)?t.b:tadd(t.b,t.cb))}));
     TP=cand}
   if(rOn)RP=RUNES.map(r=>({R:1,id:r.id,n:ruName(r),k:'Rune',r:r.rar,rune:r,v:ruVec(r)})).filter(c=>c.v.some(x=>x>0));
+  /* run('restore'): rebuild the saved build from the same candidate lists instead of searching; if any piece is gone (excluded, no longer owned) leave the screen as it is */
+  let restored=null;
+  if(force==='restore'){const LB=lastLoad(),pool=C.concat(fi?[fi]:[]);
+    if(LB){const its=LB.items.map(n=>pool.find(c=>c.n===n)),tis=LB.titles.map(i=>TP.find(c=>c.i===i)),rps=LB.runes.map(id=>RP.find(c=>c.id===id)),w=LB.weapon==null?null:wl.find(i=>i.n===LB.weapon);
+      if(its.every(Boolean)&&tis.every(Boolean)&&rps.every(Boolean)&&(LB.weapon==null||w)&&(!LB.titles.length||tOn)&&(!LB.runes.length||rOn))
+        restored={res:{set:[...its,...tis,...(rps.length?[{R:1,id:rps.map(c=>c.id).join('+'),parts:rps,v:total(rps.map(c=>c.v)),k:'Rune'}]:[])]},wch:w?wv(w):null}}
+    if(!restored)return}
   /* titles and runes have a few slots and no category rules, so a candidate that enough others match or beat on every stat the goal reads can never be needed
      (a stat counts as read when adding some of it to the base, or to a well stocked base, changes the score) */
-  {const all=[...TP,...RP,...C],mx=new Array(D).fill(0),top=new Array(D).fill(0);
+  if(!restored){const all=[...TP,...RP,...C],mx=new Array(D).fill(0),top=new Array(D).fill(0);
     all.forEach(c=>c.v.forEach((x,d)=>{if(x>mx[d])mx[d]=x}));
     for(let d=0;d<D;d++)top[d]=[...C,...TP,...RP].map(c=>c.v[d]).sort((a,b)=>b-a).slice(0,5).reduce((a,x)=>a+x,0);
     const rich=total([BASE,top]),f0=f(BASE),f1=f(rich),rel=mx.map((m,d)=>{if(!m)return false;
       const up=(B,v)=>{const U=B.slice();U[d]+=m;return f(U)>v+1e-9*(1+Math.abs(v))};return up(BASE,f0)||up(rich,f1)});
     const thin=(cand,K)=>cand.filter((a,x)=>cand.filter((b,y)=>y!==x&&rel.every((r,d)=>!r||b.v[d]>=a.v[d])&&(rel.some((r,d)=>r&&b.v[d]>a.v[d])||y<x)).length<K);
     TP=thin(TP,TSLOTS);RP=thin(RP,RSLOTS);
-    /* items (with one item per category on): an item is never needed when another item of its category, that clashes with no more than it does, matches or beats it on every stat the goal reads. Lanterns are kept for the lantern choice */
-    if(oc)C=C.filter((a,x)=>a.s.Illumination>0||!C.some((b,y)=>y!==x&&b.k===a.k&&(!b.x||b.x===a.x)&&rel.every((r,d)=>!r||b.v[d]>=a.v[d])&&(rel.some((r,d)=>r&&b.v[d]>a.v[d])||y<x)));
+    /* items: an item is never needed when another item with the same clash key matches or beats it on every stat the goal reads. Lanterns are kept for the lantern choice */
+    C=C.filter((a,x)=>a.s.Illumination>0||!C.some((b,y)=>y!==x&&ck(b)===ck(a)&&rel.every((r,d)=>!r||b.v[d]>=a.v[d])&&(rel.some((r,d)=>r&&b.v[d]>a.v[d])||y<x)));
     /* the rune slots are filled as one unit: every trio of the remaining runes, keeping only trios no other trio beats on every stat the goal reads */
     if(RP.length){const k=Math.min(RSLOTS,RP.length),tr=[],rd=rel.map((r,d)=>r?d:-1).filter(d=>d>=0);
       (function mk(from,acc){if(acc.length===k){const v=total(acc.map(c=>c.v));tr.push({R:1,id:acc.map(c=>c.id).join('+'),parts:acc,v,k:'Rune',z:rd.reduce((a,d)=>a+v[d],0)});return}
@@ -222,26 +315,31 @@ function run(){
       tr.forEach(a=>{if(!sky.some(b=>rd.every(d=>b.v[d]>=a.v[d])))sky.push(a)});
       RP=sky}}
   /* B = what is already counted (titles, the weapon); lb = a score the search has to beat */
-  const pick=(pool,one,B,lb)=>{let r={set:null};for(let S=5;S>0&&!r.set;S--)r=solve(pool.concat(TP,RP),F,S,oc,one,B||BASE,Math.min(TSLOTS,TP.length),lb,RP.length?1:0);return r};
-  const lanternSearch=(B,lb)=>{
+  const pick=async(pool,one,B,lb)=>{let r={set:null};for(let S=5;S>0&&!r.set;S--)r=await solve(pool.concat(TP,RP),F,S,one,B||BASE,Math.min(TSLOTS,TP.length),lb,RP.length?1:0);return r};
+  const lanternSearch=async(B,lb)=>{
     if(auto&&L.length){
-      let res={set:null},bs=lb===undefined?-Infinity:lb,cut=false;
-      for(const l of L){const one=C.find(c=>c.n===l.n);if(!one)continue;
-        const r=pick(C.filter(c=>c!==one),one,B,bs>-Infinity?bs:undefined);cut=cut||r.cut;
+      let res={set:null},bs=lb===undefined?-Infinity:lb,cut=false;const s0=GEN.a,s1=GEN.b;
+      for(const [li,l] of L.entries()){const one=C.find(c=>c.n===l.n);if(!one)continue;
+        GEN.scope(s0+(s1-s0)*li/L.length,s0+(s1-s0)*(li+1)/L.length);/* each lantern gets an equal share of this step */
+        const r=await pick(C.filter(c=>c!==one),one,B,bs>-Infinity?bs:undefined);cut=cut||r.cut;
         if(r.set){const sc=F(total([B,...r.set.map(c=>c.v)]));if(sc>bs+1e-12){bs=sc;res=r}}}
-      res.cut=cut;return res}
+      GEN.scope(s0,s1);GEN.set(1);res.cut=cut;return res}
     return pick(C,fi,B,lb)};
   /* with a weapon: try each one (those another weapon beats on every stat are skipped) and keep the best result */
-  const weaponSearch=(ws,search)=>{let res={set:null},wb=null,bs=-Infinity,cut=false;
-    ws.slice().sort((a,b)=>fOf(b)(total([BASE,b.v]))-fOf(a)(total([BASE,a.v]))).forEach(w=>{F=fOf(w);const B=total([BASE,w.v]),r=search(B,bs>-Infinity?bs:undefined);cut=cut||r.cut;
-      if(r.set){const sc=F(total([B,...r.set.map(c=>c.v)]));if(sc>bs+1e-12){bs=sc;res=r;wb=w}}});
-    F=f;res.cut=cut;return{res,wb}};
+  const weaponSearch=async(ws,search)=>{let res={set:null},wb=null,bs=-Infinity,cut=false;
+    const order=ws.slice().sort((a,b)=>fOf(b)(total([BASE,b.v]))-fOf(a)(total([BASE,a.v]))),s0=GEN.a,s1=GEN.b;
+    for(const [wi,w] of order.entries()){GEN.scope(s0+(s1-s0)*wi/order.length,s0+(s1-s0)*(wi+1)/order.length);/* each weapon gets an equal share */
+      F=fOf(w);const B=total([BASE,w.v]),r=await search(B,bs>-Infinity?bs:undefined);cut=cut||r.cut;
+      if(r.set){const sc=F(total([B,...r.set.map(c=>c.v)]));if(sc>bs+1e-12){bs=sc;res=r;wb=w}}}
+    GEN.scope(s0,s1);GEN.set(1);F=f;res.cut=cut;return{res,wb}};
   const wcands=wOn?(wAuto?pruneW(wl.map(wv)):(fw?[fw]:[])):[];
   let res,wch=null;
-  if(wcands.length){const x=weaponSearch(wcands,lanternSearch);res=x.res;wch=x.wb}
-  else res=lanternSearch(BASE);
-  const out=$('out');
-  if(!res.set){out.innerHTML='<div class="empty">No items match these filters.</div>';$('o-res').innerHTML='';brk=null;$('o-body').classList.remove('has-res');syncLoBar();return}
+  if(restored){res=restored.res;wch=restored.wch}
+  else if(wcands.length){const x=await weaponSearch(wcands,lanternSearch);res=x.res;wch=x.wb}
+  else res=await lanternSearch(BASE);
+  $('o-res').classList.remove('sk-on');/* the first-visit skeleton goes away with the first real render */
+  const out=$('out');$('lo-park').append($('lo-menu'));/* park the picker so the redraw below cannot delete it */
+  if(!res.set){out.innerHTML='<div class="empty">No items match these filters.</div>';$('o-res').innerHTML='';$('o-score').innerHTML='';brk=null;$('o-body').classList.remove('has-res');syncLoBar();return false}
   const set=res.set.filter(c=>!c.T&&!c.R).sort((a,b)=>a.c.localeCompare(b.c)||a.k.localeCompare(b.k)),tis=res.set.filter(c=>c.T).sort((a,b)=>a.n.localeCompare(b.n)),rus=res.set.filter(c=>c.R).flatMap(c=>c.parts).sort((a,b)=>b.r-a.r||a.n.localeCompare(b.n));
   last={set:set.slice(),tis:tis.slice(),rus:rus.slice(),wch};
   const lo=LO.list[LO.sel],cur=lo.items.filter(c=>wOn||!isW(byName[c.n])).map(c=>vec(byName[c.n],c.t,c.rf)),
@@ -251,18 +349,18 @@ function run(){
   const sc=fOf(wch)(T);
   const qx=k=>`<label class="qx"><input type="checkbox" data-qx="${esc(k).replace(/"/g,'&quot;')}">Exclude</label>`;
   /* each card carries its own stats (stats are read at the tier and refine chosen on the left) */
-  const cst=c=>{if(c.T){const t=tById[c.i];return stList(t.b)+(Object.keys(t.cb).some(k=>t.cb[k])?`<h4 class="c-lbl">Collection bonus</h4>${stList(t.cb)}`:'')}
+  const cst=c=>{if(c.T){const t=tById[c.i];return stList(t.b)+(Object.keys(t.cb).some(k=>t.cb[k])?`<div class="cb"><div class="cb-h">Collection bonus</div>${stList(t.cb)}</div>`:'')}
     const o={};ST.forEach((k,d)=>{if(c.v[d])o[k]=c.v[d]});return stList(o)};
-  const otile=(c,key,on,pic)=>`<div class="row r${c.r}${on?' on':''}${pic===null?' tt':''}" style="--rc:${RC[c.r]||RC[1]}">${pic===null?'':`<span class="pic">${pic}</span>`}<span class="nm">${esc(c.n)}</span>${cst(c)}${key==null?'':qx(key)}</div>`;
+  const otile=(c,key,on,pic)=>`<div class="row r${c.r}${on?' on':''}${pic===null?' tt':''}" style="--rc:${RC[c.r]||RC[1]}"><span class="kd">${esc(c.k)}</span>${pic===null?'':`<span class="pic">${pic}</span>`}<span class="nm">${esc(c.n)}</span>${cst(c)}${key==null?'':qx(key)}</div>`;
   if(lastEx&&!exSet.has(lastEx.k))lastEx=null;
   const exNote=lastEx?`<p class="hint exnote">Excluded <b>${esc(lastEx.name)}</b> from the calculation. <button type="button" class="btn" data-undo>Undo</button></p>`:'';
   const card=c=>otile(c,c.n,ownedSet.has(c.n),ico(c));
   const tcard=c=>otile(c,'t:'+c.i,!c.lock,null);
   /* Titles (3 cards) and the Weapon (1 card) sit side by side, lined up with the item grid above; they stack when the panel is too narrow (see .tw-row in style.css) */
-  const tsec=tOn?`<section class="tw-t"><h2 class="sub">Titles</h2>${tis.length?`<div class="slots cat-grid">${tis.map(tcard).join('')}</div>`:'<p class="hint">No title adds anything for this goal.</p>'}</section>`:'';
-  const wsec=wch?`<section class="tw-w"><h2 class="sub">Weapon</h2><div class="slots cat-grid">${card(wch)}</div></section>`:'';
+  const tsec=tOn?`<section class="b-t"><h2 class="sub">Titles</h2>${tis.length?`<div class="slots cat-grid">${tis.map(tcard).join('')}</div>`:'<p class="hint">No title adds anything for this goal.</p>'}</section>`:'';
+  const wsec=wch?`<section class="b-w"><h2 class="sub">Weapon</h2><div class="slots cat-grid">${card(wch)}</div></section>`:'';
   const rcard=c=>otile(c,null,true,ruImg(c.rune.kind));
-  const rsec=rOn?`<h2 class="sub">Runes</h2>${rus.length?`<div class="slots cat-grid">${rus.map(rcard).join('')}</div>`:`<p class="hint">${RUNES.length?'No rune adds anything for this goal.':'You have no runes yet. Add the ones you own on My items.'}</p>`}`:'';
+  const rsec=rOn?`<section class="b-r"><h2 class="sub">Runes</h2>${rus.length?`<div class="slots cat-grid">${rus.map(rcard).join('')}</div>`:`<p class="hint">${RUNES.length?'No rune adds anything for this goal.':'You have no runes yet. Add the ones you own on My items.'}</p>`}</section>`:'';
   const twrow=tsec||wsec?`<div class="tw-row${tsec&&wsec&&tis.length?' side n'+tis.length:''}">${tsec}${wsec}</div>`:'';
   const dl=(t,c)=>`<em class="num ${c}">(${t})</em>`;
   const li=(l,v,d,key,ic,at)=>`<li class="${key?'key':''}"${at||''}><span class="rn">${ic||''}${l}</span><span class="rv"><b class="num">${v}</b>${d}</span></li>`;
@@ -271,23 +369,26 @@ function run(){
   const mT=metrics(T,p),mC=metrics(TC,p);
   /* Stat totals show what the game shows. Max Health, Max Stamina, Block Points, Crit Chance and Crit Damage Factor are the final values (base and multipliers included, as in metrics());
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
-  const FIN=M=>({'Max Health':M.hp,'Max Stamina':M.sta,'Block Points':M.bp,'Crit Chance':M.cp,'Crit Damage Factor':M.m-1}),
+  const FIN=M=>({'Max Health':M.hp,'Max Stamina':M.sta,'Block Points':M.bp,'Crit Chance':M.cp,'Crit Damage Factor':M.m-1-CRITBASE}),
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
     fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
       const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};
   const sr=ST.map((k,d)=>[k,d]).sort((a,b)=>sRank(a[0])-sRank(b[0])).filter(([k,d])=>k!=='Max Health Factor'&&(TD[d]||(!emp&&TCD[d]))).map(([k,d])=>li(esc(k),fv(k,d,TD,mT),fdl(k,d,TD,TCD,mT,mC),false,`<span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span>`,` data-stat="${attr(k)}" role="button" tabindex="0" title="Show where this comes from"`)).join('');
-  out.innerHTML=`<div class="head"><h2>Best ${set.length} for ${g[0].toLowerCase()}</h2><button type="button" class="btn pri" id="lo-equip" title="Equip suggested set to ${attr(loName(LO.sel))}">Equip to ${esc(loName(LO.sel))}</button></div>
+  out.innerHTML=`<div class="head"><h2>Suggested build</h2><div class="head-r"><span id="lo-slot"></span><button type="button" class="btn pri" id="lo-equip" title="Equip suggested set to ${attr(loName(LO.sel))}">Equip to ${esc(loName(LO.sel))}</button></div></div>
   ${exNote}${res.cut?'<p class="warn">Search hit its time limit, so this may not be the exact best set.</p>':''}
-  <div class="slots cat-grid">${set.map(card).join('')}</div>
-  ${twrow}
-  ${rsec}`;
-  $('o-res').innerHTML=`<h2 class="sub">Stat totals</h2><p class="hint" style="margin:0 0 6px">Click a stat to see where it comes from.</p><ul class="rs">${sr}</ul>`;
-  brk={set,tis,rus,wch,tOn,TD};
-  $('o-body').classList.add('has-res');syncLoBar()}
+  <div class="bld"><section class="b-g"><h2 class="sub">Gear</h2><div class="slots cat-grid">${set.map(card).join('')}</div></section>${wsec}${tsec}${rsec}</div>`;
+  $('lo-slot').append($('lo-menu'));
+  $('o-res').innerHTML=`<h2 class="sub">Stat totals</h2><ul class="rs">${sr}</ul>`;
+  {const mW=metrics(T,{...p,mm:wch?msMul(wch.n):1});/* the weapon's own mastery counts here, as in the score */
+  $('o-score').innerHTML=`<b class="sc-n num">${g[1](sc)}</b><span class="sc-x" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px">${[['exp','Avg DMG',mW.exp],['crit','Crit hit DMG',mW.crit],['hit','M1 DMG',mW.hit]].filter(r=>['exp','crit','hit'].includes(p.goal)?r[0]!==p.goal:r[0]!=='exp').map(r=>`<span style="display:block">${r[1]} <b class="num">${n2(r[2],2)}</b></span>`).join('')}</span>`}
+  brk={set,tis,rus,wch,tOn,TD};if(force===true)lastSave(set,tis,rus,wch,p);
+  $('o-body').classList.add('has-res');syncLoBar();return true}
 /* the Optimizer recalculates when a field is committed (focus lost or Enter), not on every keystroke, so typing never lags */
-let tm;document.addEventListener('change',()=>{clearTimeout(tm);tm=setTimeout(run,120)});
+let tm,built=false;/* built: a build is on screen, so clicks on it (exclude, loadout) may redo it */
+document.addEventListener('change',()=>{clearTimeout(tm);tm=setTimeout(run,120)});
+$('gen-btn').onclick=()=>{clearTimeout(tm);built=true;run(true)};/* run(true) shows the spinner, the percentage and the tick on the button itself */
 
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 /* item picture from icons/<id>.webp (made by tools/download_icons.py); removed again if the file is missing */
@@ -301,19 +402,21 @@ const ENT=[...DATA.items.map(it=>({T:0,it,key:it.n,cat:it.c})),...TT.map(t=>({T:
 const EI=Object.fromEntries(ENT.map((e,i)=>[e.key,i]));/* entry index by item name or 't:'+title id */
 const isOwn=e=>e.T?TOWN.has(e.it.i):ownedSet.has(e.it.n);
 const CATS=[...new Set(ENT.map(e=>e.cat))];
-let curCat=CATS[0],sel=-1,dT=3,dR=0;/* sel = item shown in the detail window; dT / dR = tier and refine shown there *//* My items shows one category at a time; searching or filtering shows matches from all of them */
+let curCat='',sel=-1,dT=3,dR=0;/* sel = item shown in the detail window; dT / dR = tier and refine shown there *//* My items shows every category until a chip is picked (curCat); picking the same chip again, or searching, shows all again */
 const bf=o=>Object.keys(o).map(k=>k+' '+fmt(k,o[k])).join(', ');
 const rowHtml=i=>{const e=ENT[i],it=e.it,r=e.T?(TR[it.r]||1):it.r;
   return`<button type="button" class="row r${r}${e.T?' tt':''}" data-i="${i}" style="--rc:${RC[r]||RC[1]}" aria-pressed="false">${e.T?'':`<span class="pic">${ico(it)}</span>`}<span class="nm">${esc(it.n)}</span></button>`};
 $('items-cats').innerHTML=CATS.map(c=>{const ix=ENT.map((_,i)=>i).filter(i=>ENT[i].cat===c);
-  return`<section class="cat" data-c="${esc(c)}"><div class="cat-head"><h2>${esc(c)}<span class="num" data-cc></span></h2><div class="cat-btns"><button type="button" class="btn" data-a="on">Tick shown</button><button type="button" class="btn" data-a="off">Untick shown</button></div></div><div class="cat-grid">${ix.map(rowHtml).join('')}</div></section>`}).join('');
+  return`<section class="cat" data-c="${esc(c)}"><div class="cat-head"><h2>${esc(c)}<span class="num" data-cc></span></h2></div><div class="cat-grid">${ix.map(rowHtml).join('')}</div></section>`}).join('');
 $('pg-chips').innerHTML='<button type="button" class="btn hide" id="pg-exchip" aria-pressed="false" data-exchip>Unincluded <span class="num" id="pg-exnum"></span></button>'+[...CATS,'Runes'].map(c=>`<button type="button" class="btn" data-chip="${esc(c)}">${esc(c)} <span class="num"></span></button>`).join('');
 const pgRows=[];document.querySelectorAll('#items-cats .row').forEach(l=>{pgRows[+l.dataset.i]=l});
 const pgSecs=[...document.querySelectorAll('#items-cats .cat')];
 /* detail window: shown only while an item is selected, laid out like the game's item tooltip */
 const gfmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen/.test(k))return(Math.round((1+v)*10000)/10000)+'x';
   if(k==='Crit Chance'||k==='Crit Resistance'){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}const x=Math.round(v*100)/100;return(x>0?'+':'')+x};
-const stRow=(k,v)=>`<li><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i>(${esc(k)})</i></li>`;
+/* short stat names, shown on the Suggested build cards only; a stat not listed here falls back to its full name */
+const SHORT={'Max Health':'HP','Damage Reduction':'DMG Reduct','Damage Reduction Factor':'DMG Reduct%','Block Points':'Block','Block Regen':'Block Regen','Additional Damage':'DMG','Additional Damage Factor':'DMG%','Crit Chance':'Crit Rate','Crit Damage Factor':'Crit DMG','Armor Penetration Factor':'Armor PEN','Breathing Damage Factor':'Breathing DMG%','Max Stamina':'Stamina','Stamina Regen Speed':'Stamina Regen','Movement Speed Factor':'Movement SPD','Run Speed Factor':'Run SPD','Breath Duration Factor':'Lung Capacity','Sun Immunity':'Sun Immune','Max Health Factor':'Health%','Health Regen Speed':'Health Regen','Crit Resistance':'Crit Resist','Illumination':'Illuminate','Fishing Luck Factor':'Fish Luck%','Bite Speed Factor':'Bite SPD%','Cold Immunity':'Cold Immune','Evil Art Damage Factor':'Evil Art DMG%','Attack Speed Factor':'ATK SPD%','Quest Exp Factor':'Quest EXP%'};
+const stRow=(k,v)=>`<li title="${attr(k)}"><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i><span class="fn">(${esc(k)})</span><span class="sn">${esc(SHORT[k]||k)}</span></i></li>`;
 const stList=o=>{const ks=Object.keys(o).filter(k=>o[k]);return ks.length?`<ul class="d-st">${ks.map(k=>stRow(k,o[k])).join('')}</ul>`:'<p class="hint">No stats.</p>'};
 const opts=(a,v)=>a.map(x=>`<option value="${x[0]}"${x[0]===v?' selected':''}>${x[1]}</option>`).join('');
 function selectItem(i){sel=i===sel?-1:i;if(sel>=0&&!ENT[sel].T){const r=trOf(ENT[sel].it);dT=r.t;dR=r.rf}renderDetail()}
@@ -364,22 +467,21 @@ function syncEx(){
   $('pg-exchip').classList.toggle('active',exOnly);$('pg-exchip').setAttribute('aria-pressed',exOnly);
   $('pg-exclear').classList.toggle('hide',!n);pgSort();syncDetail()}
 function pgFilter(){
-  const w=$('pg-q').value.trim().toLowerCase().split(/\s+/),f=$('pg-f').value;
-  ENT.forEach((e,i)=>{const it=e.it,o=isOwn(e),
+  const w=$('pg-q').value.trim().toLowerCase().split(/\s+/);
+  ENT.forEach((e,i)=>{const it=e.it,
     t=(e.T?[it.n,'title',it.c,it.r,...Object.keys(it.b),...Object.keys(it.cb)]:[it.n,it.c,it.k,it.cl,it.fl,it.ser]).filter(Boolean).join(' ').toLowerCase();
-    const ok=w.every(x=>t.includes(x))&&(f==='all'||(f==='yes')===o)&&(!exOnly||exSet.has(e.key));
+    const ok=w.every(x=>t.includes(x))&&(!exOnly||exSet.has(e.key));
     pgRows[i].classList.toggle('hide',!ok)});
-  const srch=w.join('')!==''||f!=='all'||exOnly;
-  pgSecs.forEach(sec=>sec.classList.toggle('hide',!sec.querySelector('.row:not(.hide)')||(!srch&&sec.dataset.c!==curCat)));
+  const srch=w.join('')!==''||exOnly;
+  pgSecs.forEach(sec=>sec.classList.toggle('hide',!sec.querySelector('.row:not(.hide)')||(curCat&&!srch&&sec.dataset.c!==curCat)));
   document.querySelectorAll('#pg-chips [data-chip]').forEach(b=>b.classList.toggle('active',!srch&&b.dataset.chip===curCat));
-  const rn=ruFilter(w,f);$('ru-cat').classList.toggle('hide',srch?!rn:curCat!=='Runes');/* Runes show on their own chip, or among search results when they match */
+  const rn=ruFilter(w);$('ru-cat').classList.toggle('hide',!!(srch?!rn:curCat&&curCat!=='Runes'));/* Runes show on their own chip, or among search results when they match */
   const shown=pgRows.filter(r=>r&&!r.classList.contains('hide')&&!r.closest('.cat').classList.contains('hide')).length+($('ru-cat').classList.contains('hide')?0:rn);
-  $('pg-empty').classList.toggle('hide',shown>0||(!srch&&curCat==='Runes'));$('pg-shown').textContent='· '+shown+' shown'}
+  $('pg-empty').classList.toggle('hide',shown>0||(!srch&&curCat==='Runes'))}
 function setMany(ixs,on){ixs.forEach(i=>{const e=ENT[i],set=e.T?TOWN:ownedSet,n=e.T?e.it.i:e.it.n;on?set.add(n):set.delete(n)});saveOwned();saveTown();syncOwn();rerun()}
 function setEx(ixs,on){ixs.forEach(i=>{const k=ENT[i].key;on?exSet.add(k):exSet.delete(k)});saveEx();syncEx();pgFilter();rerun()}
 function clearEx(){exSet.clear();saveEx();syncEx();pgFilter();rerun()}
 function resetOwn(){if(!confirm('Clear your owned items, unlocked titles and tier / refine changes?'))return;ownedSet=new Set(DATA.owned);TOWN=new Set(DATA.titlesOwned||[]);trS={};try{localStorage.removeItem(OWN_KEY);localStorage.removeItem(TOWN_KEY);localStorage.removeItem(TR_KEY)}catch(e){}if(sel>=0&&!ENT[sel].T){const r=trOf(ENT[sel].it);dT=r.t;dR=r.rf;renderDetail()}syncOwn();pgFilter();rerun()}
-const shownIx=(rows,root)=>rows.map((r,i)=>i).filter(i=>rows[i]&&!rows[i].classList.contains('hide')&&!rows[i].closest('.cat').classList.contains('hide')&&(!root||root.contains(rows[i])));
 /* events */
 $('items-page').addEventListener('input',e=>e.stopPropagation());$('items-page').addEventListener('change',e=>e.stopPropagation());
 $('items-cats').addEventListener('click',e=>{const t=e.target.closest('.row');if(t)selectItem(+t.dataset.i)});
@@ -389,18 +491,15 @@ for(const id of['i-detail']){const bx=$(id);
     else if(t.matches('[data-dt]')){dT=+t.value;setTR(ENT[s].it,{t:dT});renderDetail();const c=bx.querySelector('[data-dt]:checked');if(c)c.focus()}else if(t.matches('[data-dr]')){dR=+t.value;setTR(ENT[s].it,{rf:dR});renderDetail()}});
   bx.addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeDetail()})}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&curSel()>=0)closeDetail()});
-$('items-cats').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)setMany(shownIx(pgRows,b.closest('.cat')),b.dataset.a==='on')});
 $('pg-chips').addEventListener('click',e=>{if(e.target.closest('[data-exchip]')){exOnly=!exOnly;syncEx();pgFilter();return}
   const b=e.target.closest('[data-chip]');if(!b)return;
-  curCat=b.dataset.chip;exOnly=false;$('pg-q').value='';$('pg-f').value='all';syncEx();pgFilter();window.scrollTo(0,0)});
+  curCat=curCat===b.dataset.chip&&!$('pg-q').value&&!exOnly?'':b.dataset.chip;exOnly=false;$('pg-q').value='';syncEx();pgFilter();window.scrollTo(0,0)});
 $('pg-q').addEventListener('input',pgFilter);$('pg-q').addEventListener('keydown',e=>{if(e.key==='Enter')pgFilter()});
-$('pg-go').onclick=pgFilter;$('pg-f').addEventListener('change',pgFilter);
-$('pg-clear').onclick=()=>{$('pg-q').value='';$('pg-f').value='all';pgFilter();$('pg-q').focus()};
-$('pg-all').onclick=()=>setMany(shownIx(pgRows),true);$('pg-none').onclick=()=>setMany(shownIx(pgRows),false);$('pg-reset').onclick=resetOwn;$('pg-exclear').onclick=clearEx;
+$('pg-reset').onclick=resetOwn;$('pg-exclear').onclick=clearEx;
 /* quick exclude from the suggestion cards (plus undo) */
-function quickEx(k){exSet.add(k);saveEx();lastEx={k,name:k.startsWith('t:')?tById[k.slice(2)].n:k};syncEx();pgFilter();clearTimeout(tm);run()}
+function quickEx(k){exSet.add(k);saveEx();lastEx={k,name:k.startsWith('t:')?tById[k.slice(2)].n:k};syncEx();pgFilter();clearTimeout(tm);run(built)}
 $('out').addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.qx;if(k!=null)quickEx(k)});
-$('out').addEventListener('click',e=>{if(e.target.closest('[data-undo]')&&lastEx){exSet.delete(lastEx.k);lastEx=null;saveEx();syncEx();pgFilter();clearTimeout(tm);run()}});
+$('out').addEventListener('click',e=>{if(e.target.closest('[data-undo]')&&lastEx){exSet.delete(lastEx.k);lastEx=null;saveEx();syncEx();pgFilter();clearTimeout(tm);run(built)}});
 /* loadout bar */
 let renaming=-1;/* index of the loadout being renamed inline, or -1 */
 const attr=t=>esc(t).replace(/"/g,'&quot;');
@@ -418,26 +517,29 @@ $('lo-tabs').addEventListener('keydown',e=>{const t=e.target.closest('[data-lo-e
   if(e.key==='Enter')endRename(+t.dataset.loEdit,t.value);else if(e.key==='Escape')endRename(+t.dataset.loEdit,null)});
 $('lo-tabs').addEventListener('focusout',e=>{const t=e.target.closest&&e.target.closest('[data-lo-edit]');if(t)endRename(+t.dataset.loEdit,t.value)});
 function syncLoBar(){
+  $('lo-cur').textContent=loName(LO.sel);
   const b=$('lo-equip');if(!b)return;/* the button is drawn with the results */
   b.disabled=!last;b.textContent='Equip to '+loName(LO.sel);b.title='Equip suggested set to '+loName(LO.sel)}
-function pickLo(i){LO.sel=i;saveLo();renderLoBar();clearTimeout(tm);run()}
+function pickLo(i){$('lo-menu').open=false;LO.sel=i;saveLo();renderLoBar();clearTimeout(tm);run(built)}
 $('lo-tabs').addEventListener('click',e=>{
   const x=e.target.closest('[data-lo-del]'),b=e.target.closest('[data-lo]'),r=e.target.closest('[data-lo-ren]');
   if(r){renaming=+r.dataset.loRen;renderLoBar();return}
   if(x){renaming=-1;if(LO.list.length<=2)return;const i=+x.dataset.loDel;
     if(!confirm('Delete "'+loName(i)+'"?'))return;
-    LO.list.splice(i,1);if(i<LO.sel)LO.sel--;LO.sel=Math.min(LO.sel,LO.list.length-1);saveLo();renderLoBar();clearTimeout(tm);run()}
+    LO.list.splice(i,1);if(i<LO.sel)LO.sel--;LO.sel=Math.min(LO.sel,LO.list.length-1);saveLo();renderLoBar();clearTimeout(tm);run(built)}
   else if(b)pickLo(+b.dataset.lo)});
+document.addEventListener('click',e=>{if(!e.composedPath().includes($('lo-menu')))$('lo-menu').open=false});
 $('lo-add').onclick=()=>{let k=LO.list.length+1;while(LO.list.some(l=>l.name.trim()==='Loadout '+k))k++;
   LO.list.push({name:'Loadout '+k,items:[],titles:[],runes:[]});pickLo(LO.list.length-1)};
 $('out').addEventListener('click',e=>{if(!e.target.closest('#lo-equip')||!last)return;const lo=LO.list[LO.sel];
-  lo.items=last.set.concat(last.wch?[last.wch]:[]).map(c=>{const r=trOf(c);return{n:c.n,t:r.t,rf:r.rf}});lo.titles=last.tis.map(c=>c.i);lo.runes=last.rus.map(c=>c.id);saveLo();clearTimeout(tm);run()});
+  lo.items=last.set.concat(last.wch?[last.wch]:[]).map(c=>{const r=trOf(c);return{n:c.n,t:r.t,rf:r.rf}});lo.titles=last.tis.map(c=>c.i);lo.runes=last.rus.map(c=>c.id);saveLo();clearTimeout(tm);run(built)});
 /* Skill Tree page: a slider for every stat that has levels, a switch for every single node. Built once, then updated in place so dragging a slider is not interrupted */
 const skBuilt={};
 const skRoman=n=>['','I','II','III'][n]||'';
 const skAmt=(b,x)=>b.pc?'+'+R6(Math.round(x*1000)/10)+'%':'+'+R6(Math.round(x*100)/100);
 const skLvl=(b,n)=>b.st.slice(0,n).reduce((a,s)=>a+(s.s[Object.keys(b.st[0].s)[0]]||0),0);
 const skGrps=()=>[...new Set(TB.map(b=>b.grp))];
+const SK_TITLE={'Stats Vitality':'Health','Stats Endurance':'Stamina','Stats Guard':'Block','Stats Might':'Damage','Stats Technique':'Crit'};/* panel headings and the "Needs … Lv n" lines */
 function skCardHtml(b){
   const tog=b.st.length===1&&!b.asc,n=b.st.length,pic=`<span class="tr-pic"><b aria-hidden="true">${esc(b.n[0])}</b>${b.ic?`<img class="tr-ic" src="icons/${b.ic}.webp" alt="" loading="lazy" onload="this.previousElementSibling.remove()" onerror="this.remove()">`:''}</span>`;
   /* one-level nodes: an On/Off switch in the header row, level with the skill name. Others: a thin grey line with a thin vertical mark for every step */
@@ -448,31 +550,25 @@ function skCardHtml(b){
 /* Progress and Weapon mastery panels on the Skill Tree page */
 const prAmt=(k,v)=>{const nm=k.replace(/ Factor$/,'');return/Factor$|Regen Speed$/.test(k)?'+'+R6(Math.round(v*1000)/10)+'% '+nm:'+'+R6(v)+' '+nm},msNames=Object.keys(MASTERY.save).sort();
 const clAmt=(k,v)=>{if(BOOL.has(k))return k;const pc=/Factor$|Regen Speed$|Regen$/.test(k)&&!/^Max/.test(k),x=pc?R6(Math.round(v*1000)/10):R6(v);return(x>0?'+':'')+x+(pc?'% ':' ')+k};
-const clHtml=()=>`<section class="panel" id="cl-panel"><div class="head"><h2>Clan</h2><span class="cat-btns"><button type="button" class="btn" id="cl-save">Reset</button></span></div>
-<div class="pr-grid"><div class="pr-side"><label>Clan<select data-cl><option value="">None</option>${[...new Set(CLANS.list.map(c=>c.g))].map(g=>`<optgroup label="${g}">${CLANS.list.filter(c=>c.g===g).map(c=>`<option value="${attr(c.n)}">${esc(c.n)}${c.a?' · '+esc(c.a):''}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="hint" data-cls></p></div></div></section>`;
+const clHtml=()=>`<div class="pr-side"><label>Clan<select data-cl><option value="">None</option>${[...new Set(CLANS.list.map(c=>c.g))].map(g=>`<optgroup label="${g}">${CLANS.list.filter(c=>c.g===g).map(c=>`<option value="${attr(c.n)}">${esc(c.n)}${c.a?' · '+esc(c.a):''}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="hint" data-cls></p></div>`;
 function clRefresh(){const s=document.querySelector('[data-cl]'),h=document.querySelector('[data-cls]'),c=clBy[CL];if(s.value!==CL)s.value=CL;
   h.textContent=c?Object.keys(c.s).map(k=>clAmt(k,c.s[k])).join(' · '):'No clan bonus'}
-const prHtml=()=>`<section class="panel" id="pr-panel"><div class="head"><h2>Progress</h2><span class="cat-btns"><button type="button" class="btn" id="pr-save">Reset</button></span></div>
-<div class="pr-grid"><div class="pr-side"><label>Race<select data-race>${RACES.map(r=>`<option value="${r}">${r==='Human'?'Human (no progress)':r}</option>`).join('')}</select></label></div></div>
-<div class="pr-grid">${['Slayer','Demon'].map(s=>`<div class="pr-side" data-side="${s}"><label>${s} progress<select data-pr="${s}">${PROG.levels.map((_,i)=>`<option value="${i+1}">Level ${i+1}${i===0?' (no bonus)':i===PR_MAX-1?' (final)':''}</option>`).join('')}</select></label><p class="hint" data-prs="${s}"></p></div>`).join('')}</div>
-<p class="hint" id="pr-note"></p></section>`;
+const prHtml=()=>`<section class="panel" id="pr-panel"><div class="head"><h2>Progress &amp; Clan</h2><span class="cat-btns"><button type="button" class="btn" id="pr-save">Reset</button></span></div>
+<div class="pr-grid"><div class="pr-side"><label>Race<select data-race>${RACES.map(r=>`<option value="${r}">${r==='Human'?'Human (no progress)':r}</option>`).join('')}</select></label></div>${['Slayer','Demon'].map(s=>`<div class="pr-side" data-side="${s}"><label>${s} progress<select data-pr="${s}">${PROG.levels.map((_,i)=>`<option value="${i+1}">Level ${i+1}${i===0?' (no bonus)':i===PR_MAX-1?' (final)':''}</option>`).join('')}</select></label><p class="hint" data-prs="${s}"></p></div>`).join('')}${clHtml()}</div>
+</section>`;
 const msHtml=()=>`<section class="panel" id="ms-panel"><div class="head"><h2>Weapon mastery</h2><span class="cat-btns"><button type="button" class="btn" id="ms-save">Reset</button></span></div>
 <div class="pr-grid">${msNames.map(n=>`<label>${esc(n)}<input type="number" min="0" max="${MASTERY.max}" step="1" data-ms="${attr(n)}"><span class="hint" data-msr="${attr(n)}"></span></label>`).join('')}</div>
-<p class="hint" id="ms-note"></p></section>`;
+</section>`;
 function prRefresh(){const rs=document.querySelector('[data-race]');if(rs.value!==RACE)rs.value=RACE;
   ['Slayer','Demon'].forEach(s=>{const on=prSides().includes(s),sel=document.querySelector(`[data-pr="${s}"]`),h=document.querySelector(`[data-prs="${s}"]`);
     if(+sel.value!==PR[s])sel.value=PR[s];sel.disabled=!on;sel.closest('.pr-side').classList.toggle('lock',!on);
     const x=prSide(s),l=Object.keys(x).map(k=>prAmt(k,x[k]));if(s==='Slayer'&&PR[s]>=PR_MAX)l.push('Breathing Boost skill');
-    h.textContent=on?(l.join(' · ')||'No bonus yet'):'Not counted, your race is '+RACE});
-  $('pr-note').textContent='Bonuses add up through the level you are on. A Slayer gets the Slayer side, a Demon the Demon side, a Hybrid both and a Human none. Your race also decides which weapons you can pick.'}
+    h.textContent=on?(l.join(' · ')||'No bonus yet'):'Not counted, your race is '+RACE});}
 function msRefresh(){msNames.forEach(n=>{const i=document.querySelector(`[data-ms="${CSS.escape(n)}"]`),r=document.querySelector(`[data-msr="${CSS.escape(n)}"]`);
-    if(+i.value!==MS[n])i.value=MS[n];r.textContent='Basic ×'+n2(msBasic(MS[n]),2)+' · Skills ×'+n2(msSkill(MS[n]),2)});
-  $('ms-note').textContent='Used when Include weapon is on: the chosen weapon\'s mastery multiplies hit damage. The formula comes from the game\'s Progression menu code, so it is not confirmed in combat.'}
+    if(+i.value!==MS[n])i.value=MS[n];r.textContent='Basic ×'+n2(msBasic(MS[n]),2)+' · Skills ×'+n2(msSkill(MS[n]),2)});}
 function skBuild(){
   const gs=skGrps();
-  $('tree-page').innerHTML=`<div class="panel"><div class="head"><h2>Skill Tree</h2><span class="cat-btns"><button type="button" class="btn" id="sk-clear">Clear all</button></span></div>
-<ul class="tr-sum" id="sk-sum"></ul><p class="hint" id="sk-note"></p></div>`
-   +prHtml()+clHtml()+msHtml()+gs.map(g=>`<section class="panel"><div class="head"><h2>${esc(tBy[g].n)}</h2></div><div class="tr-grid">${TB.filter(b=>b.grp===g).map(skCardHtml).join('')}</div></section>`).join('');
+  $('tree-page').innerHTML=prHtml()+msHtml()+gs.map(g=>`<section class="panel"><div class="head"><h2>${SK_TITLE[g]||esc(tBy[g].n)}</h2></div><div class="tr-grid">${TB.filter(b=>b.grp===g).map(skCardHtml).join('')}</div></section>`).join('');
   document.querySelectorAll('#tree-page .tr-card').forEach(c=>skBuilt[c.dataset.b]=c)}
 function skRefresh(){
   TB.forEach(b=>{const c=skBuilt[b.id],lv=SK[b.id],ok=skOk(b),n=b.st.length,tog=n===1&&!b.asc,inp=c.querySelector('[data-sk]');
@@ -481,32 +577,26 @@ function skRefresh(){
     else{if(+inp.value!==lv)inp.value=lv;c.querySelector('[data-lv]').textContent='Lv '+lv+' / '+n;
       if(b.asc){c.querySelector('[data-t]').textContent=b.n+(lv?' '+skRoman(lv):'');c.querySelector('[data-sub]').textContent=b.d[Math.max(lv,1)-1]+' You can follow only one Ascension.'}
       else{c.querySelector('[data-t]').textContent=skAmt(b,skLvl(b,lv))+' '+b.t;c.querySelector('[data-sub]').textContent=b.n}}
-    const need=skNeeds(b).map(q=>`<span class="${SK[q.id]>=q.at?'yes':'no'}">${esc(tBy[q.id].n)} Lv ${q.at}</span>`),g=b.st[Math.max(lv,1)-1].g;
+    const need=skNeeds(b).map(q=>`<span class="${SK[q.id]>=q.at?'yes':'no'}">${SK_TITLE[q.id]||esc(tBy[q.id].n)} Lv ${q.at}</span>`),g=b.st[Math.max(lv,1)-1].g;
     c.querySelector('[data-need]').innerHTML=(need.length?'Needs '+need.join(' + '):'')+(g?(need.length?' · ':'')+'<span class="mute">Character Lv '+g+'</span>':'')});
-  const o=skBase(),sp=TB.reduce((a,b)=>a+b.st.slice(0,SK[b.id]).reduce((x,s)=>x+s.c,0),0);
-  $('sk-sum').innerHTML=[['Base hit damage',R6(o.base)],['Base crit chance',R6(o.cc*100)+'%'],['Base crit bonus',R6(o.cb*100)+'%'],['Base max HP',R6(o.hp)],['Skill points spent',sp]]
-    .map(([k,v])=>`<li><span>${k}</span> <b class="num">${v}</b></li>`).join('');
-  $('sk-note').textContent='The Optimizer uses these, with Progress and Clan, as your base stats. Character level requirements are shown but not checked.';prRefresh();clRefresh();msRefresh()}
-function skRender(){if(!$('sk-sum'))skBuild();skRefresh()}
+  prRefresh();clRefresh();msRefresh()}
+function skRender(){if(!$('pr-panel'))skBuild();skRefresh()}
 $('tree-page').addEventListener('change',e=>e.stopPropagation());
 $('tree-page').addEventListener('input',e=>{e.stopPropagation();const t=e.target,id=t.dataset&&t.dataset.sk;if(!id)return;
   const b=tBy[id];let v=t.type==='checkbox'?(t.checked?1:0):+t.value;if(!skOk(b))v=0;SK[id]=v;
   if(b.asc&&v>0)TB.forEach(o=>{if(o.asc&&o!==b)SK[o.id]=0});/* only one Ascension */
   skFix();skSave();skRefresh();rerun()});
-$('tree-page').addEventListener('click',e=>{if(!e.target.closest('#sk-clear'))return;
-  TB.forEach(b=>SK[b.id]=0);skFix();skSave();skRefresh();rerun()});
 $('tree-page').addEventListener('input',e=>{const t=e.target,d=t.dataset||{};
   if(d.pr){PR[d.pr]=Math.min(PR_MAX,Math.max(1,Math.round(+t.value)||1));prSave();skRefresh();rerun()}
   else if(t.matches('[data-cl]')){CL=t.value;clSave();skRefresh();rerun()}
   else if(t.matches('[data-race]')&&RACES.includes(t.value)){RACE=t.value;raceSave();skRefresh();rerun()}
   else if(d.ms){MS[d.ms]=Math.min(MASTERY.max,Math.max(0,Math.floor(+t.value)||0));msSave();skRefresh();rerun()}});
 $('tree-page').addEventListener('click',e=>{
-  if(e.target.closest('#pr-save')){PR={Slayer:PROG.save.Slayer,Demon:PROG.save.Demon};RACE=RACES.includes(PROG.race)?PROG.race:'Human';raceSave();prSave();skRefresh();rerun()}
-  else if(e.target.closest('#cl-save')){CL=CLANS.save;clSave();skRefresh();rerun()}
+  if(e.target.closest('#pr-save')){PR={Slayer:PROG.save.Slayer,Demon:PROG.save.Demon};RACE=RACES.includes(PROG.race)?PROG.race:'Human';raceSave();prSave();CL=CLANS.save;clSave();skRefresh();rerun()}
   else if(e.target.closest('#ms-save')){MS={...MASTERY.save};msSave();skRefresh();rerun()}});
 /* page routing: #optimizer (default), #my-items and #skill-tree */
 function route(){const h=location.hash,pg=h==='#my-items',tr=h==='#skill-tree',op=!pg&&!tr;view=pg?'items':tr?'tree':'opt';
-  document.querySelector('.wrap').classList.toggle('hide',!op);$('items-page').classList.toggle('hide',!pg);$('tree-page').classList.toggle('hide',!tr);
+  $('opt-page').classList.toggle('hide',!op);$('items-page').classList.toggle('hide',!pg);$('tree-page').classList.toggle('hide',!tr);
   [['nav-opt',op],['nav-items',pg],['nav-tree',tr]].forEach(([id,on])=>$(id).setAttribute('aria-current',on?'page':'false'));
   if(tr)skRender();
   if(op&&dirty){dirty=false;run()}}
@@ -526,7 +616,7 @@ function ruPage(){
   const c=document.querySelector('#pg-chips [data-chip="Runes"] .num');if(c)c.textContent=RUNES.length;
   $('pg-total').textContent=ownText();pgFilter()}
 /* search / filter of the Runes section; returns how many rune tiles match */
-function ruFilter(w,f){let n=0;$('ru-cat').querySelectorAll('[data-r]').forEach(t=>{const ok=f!=='no'&&!exOnly&&w.every(x=>t.dataset.q.includes(x));t.classList.toggle('hide',!ok);if(ok)n++});return n}
+function ruFilter(w){let n=0;$('ru-cat').querySelectorAll('[data-r]').forEach(t=>{const ok=!exOnly&&w.every(x=>t.dataset.q.includes(x));t.classList.toggle('hide',!ok);if(ok)n++});return n}
 $('ru-cat').addEventListener('click',e=>{if(e.target.closest('#ru-add')){rdOpen('');return}const t=e.target.closest('[data-r]');if(t)rdOpen(t.dataset.r)});
 /* the window: RD = {id: the rune's id, or '' while adding, r: a working copy that is only kept on Save} */
 const rdlg=$('rune-dlg');let RD=null;
@@ -541,8 +631,8 @@ function rdRender(){
   <div class="rd-top"><span class="rd-pic">${ruImg(r.kind)}</span><div class="rd-id"><b class="rd-nm">${esc(ruName(r))}</b><span class="hint">${esc(K.passive)} passive</span></div></div>
   <fieldset><legend>Rune</legend><div class="rd-kinds">${Object.keys(RUD.kinds).map(k=>`<button type="button" class="rd-k${k===r.kind?' on':''}" data-rd-kind="${k}" aria-pressed="${k===r.kind}"><span class="rd-kp">${ruImg(k)}</span>${k}</button>`).join('')}</div></fieldset>
   <fieldset><legend>Rarity</legend><div class="rd-rar">${K.rar.map(x=>`<button type="button" class="rd-r${x===r.rar?' on':''}" data-rd-rar="${x}" aria-pressed="${x===r.rar}" style="--rc:${RC[x]||RC[1]}">${RUD.rar[x].n}</button>`).join('')}</div></fieldset>
-  <fieldset><legend>Stats</legend><div class="sr-list">${rdRow(RUD.main,r.hp,'hp')}${rdRow(K.fixed,r.fx,'fx')}${r.subs.map((x,j)=>rdRow(x.s,x.v,'sv',j,ok.filter(k=>k===x.s||!r.subs.some(y=>y.s===k)))).join('')}</div>
-  <p class="hint">Type the rune as it shows in game. The grey numbers inside each box are the lowest and highest roll for ${RUD.rar[r.rar].n}.</p></fieldset>
+  <fieldset><legend>Passive</legend><div class="d-pas${r.rar<RUD.pr?' off':''}"><b>${esc(K.passive)}</b>${r.rar<RUD.pr?' <span class="hint">(inactive below '+RUD.rar[RUD.pr].n+')</span>':''}<p class="d-desc">${esc(K.pd)}</p></div></fieldset>
+  <fieldset><legend>Stats</legend><div class="sr-list">${rdRow(RUD.main,r.hp,'hp')}${rdRow(K.fixed,r.fx,'fx')}${r.subs.map((x,j)=>rdRow(x.s,x.v,'sv',j,ok.filter(k=>k===x.s||!r.subs.some(y=>y.s===k)))).join('')}</div></fieldset>
   <div class="dlg-foot rd-foot">${RD.id?'<button type="button" class="btn del" data-rd-del>Delete</button>':''}<span class="sp"></span><button type="button" class="btn" data-rd-x>Cancel</button><button type="button" class="btn pri" data-rd-save>${RD.id?'Save':'Add rune'}</button></div>`}
 function rdOpen(id){const src=id&&ruById(id);RD={id:src?src.id:'',r:ruMake(src?JSON.parse(JSON.stringify(src)):{kind:'Carapace',rar:6})};rdRender();rdlg.showModal()}
 function rdSave(){const r=RD.r;ruNormalize(r);const i=RUNES.findIndex(x=>x.id===r.id);if(i>=0)RUNES[i]=r;else RUNES.push(r);ruSave();rdlg.close();ruPage();rerun()}
@@ -622,9 +712,9 @@ $('set-btn').onclick=()=>setDlg.showModal();
 /* the Settings checkboxes and the goal / lantern / weapon drop-downs as one object: saved on every change, and part of Export */
 const SET_KEY='ouwland-settings';
 function curSettings(){const s={};
-  ['onecat','owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);return s}
+  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);return s}
 const saveSet=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(curSettings()))}catch(e){}};
-setDlg.addEventListener('change',saveSet);$('goal').addEventListener('change',saveSet);
+setDlg.addEventListener('change',saveSet);$('rules').addEventListener('change',saveSet);$('goal').addEventListener('change',saveSet);
 function exportData(){
   const settings=curSettings();
   const data={app:'Slayers 2 Loadout Optimizer',exported:new Date().toISOString(),
@@ -666,8 +756,13 @@ syncOwn();syncEx();ruPage();renderLoBar();route();
 /* put back the settings saved on the last visit, or the ones an import passed over for this start; the lantern and weapon lists only exist after a run */
 try{const s=JSON.parse(sessionStorage.getItem(IMP_KEY)||localStorage.getItem(SET_KEY));sessionStorage.removeItem(IMP_KEY);
   if(s&&typeof s==='object'){
-    ['onecat','owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
+    ['owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
     if(typeof s.goal==='string'&&[...$('goal').options].some(o=>o.value===s.goal))$('goal').value=s.goal;
     run();/* fills the lantern and weapon lists */
     ['lantern','wsel'].forEach(i=>{if(typeof s[i]==='string'&&[...$(i).options].some(o=>o.value===s[i]))$(i).value=s[i]});
     run();saveSet()}}catch(e){}
+/* show the last suggested build again (no search); a first visit keeps the skeleton until Generate build is pressed */
+try{const LB=lastLoad();if(LB&&[...$('goal').options].some(o=>o.value===LB.goal)){
+  $('goal').value=LB.goal;if(LB.dlo)$('dlo').value=LB.dlo;if(LB.dhi)$('dhi').value=LB.dhi;
+  if(Array.isArray(LB.w))ST.forEach((k,d)=>{const e=document.querySelector(`[data-w="${k}"]`);if(e&&LB.w[d]!==undefined)e.value=LB.w[d]});
+  run('restore');built=!!last;saveSet()}}catch(e){}

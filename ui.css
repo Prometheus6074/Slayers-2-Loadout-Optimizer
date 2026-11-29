@@ -1,0 +1,210 @@
+/* ui.css: the second design layer, loaded after style.css. Tokens first, then shell, optimizer, My items, Skill Tree.
+   Direction: exact, forged, quiet. Cool neutrals, one neutral accent, the game's rarity colours carry all the saturation.
+   Signature: one solid line under the goal, the active tab and the active loadout. */
+:root{--serif:"Zen Old Mincho",Georgia,serif;--sans:"Zen Kaku Gothic New",system-ui,sans-serif;--r:6px;--pad:clamp(16px,4vw,40px);}
+/* dark is the default; :not() matches the specificity of style.css's own dark block so this file wins */
+:root:not([data-theme="light"]){--bg:#101114;--panel:#17181c;--soft:#202227;--ink:#e9eaec;--mute:#9a9ea8;--line:rgba(255,255,255,.1);--icf:brightness(0) invert(1) opacity(.7);--acc:#d4d5d9;--accink:#17181c;--gold:#e0b95a;--good:#5fd1a8;--bad:#ff8f87}
+:root[data-theme="light"]{--bg:#ebecee;--panel:#f7f7f8;--soft:#e3e4e7;--ink:#17191d;--mute:#5a5f68;--line:rgba(23,25,29,.12);--icf:brightness(0) opacity(.6);--acc:#3a3d44;--accink:#fff;--gold:#8a6410;--good:#0e7a58;--bad:#b3261e}
+body{font-family:var(--sans)}
+/* woven-lines backdrop (bg.svg: faint light lines, hidden bands match the dark --bg, so dark theme only) */
+body{background-image:url(bg.svg);background-attachment:fixed}
+:root[data-theme="light"] body{background-image:none}
+h1,h2,h3{font-family:var(--serif);font-weight:600}
+.panel,.cat,dialog#settings,dialog#rune-dlg,dialog#stat-dlg{border-radius:16px}
+.btn,select,input[type=number],input[type=search],input[type=text],.lo-add,.lo-tab,.icon-btn,.chip,.chips .btn{border-radius:8px}
+.cat-grid .row,.cat-grid .row.on,.tr-card{border-radius:12px}
+.panel{padding:24px}
+
+/* shell: slim top bar, text tabs with a check underline; the tabs drop to a bottom bar on phones */
+header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:24px;min-height:56px;padding:0 var(--pad);background:var(--bg);border-bottom:1px solid var(--line)}
+h1{display:flex;align-items:baseline;gap:8px;font-size:22px;white-space:nowrap}
+h1 span{font:500 13px var(--sans);color:var(--mute)}
+h1 img{align-self:center}
+.nav{margin:0 auto 0 0;gap:0}
+.nav a{position:relative;height:56px;padding:0 14px;border:0;border-radius:0;background:none;color:var(--mute)}
+.nav a:hover{color:var(--ink)}
+.nav a[aria-current=page]{background:none;color:var(--ink);font-weight:500}
+.nav a[aria-current=page]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--acc)}
+#set-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0}
+@media(max-width:720px){
+ h1 span{display:none}
+ .nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(3,1fr);margin:0;padding-bottom:env(safe-area-inset-bottom,0px);background:var(--panel);border-top:1px solid var(--line)}
+ .nav a{justify-content:center}
+ .nav a[aria-current=page]::after{top:-1px;bottom:auto}
+ header{justify-content:space-between}
+ #set-btn span{display:none}
+ body{padding-bottom:64px}}
+
+/* optimizer page: objective band, then loadouts and rules, then the build, then the stat ledger */
+#opt-page{display:grid;gap:12px;padding:0 var(--pad) 48px}
+.band{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px 40px;align-items:center;padding:16px 0 4px}
+.band>*{position:relative}
+.band-l{display:grid;gap:16px;min-width:0}
+label.obj{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;font:600 clamp(22px,2.4vw,30px)/1.2 var(--serif);color:var(--ink)}
+#goal{field-sizing:content;max-width:100%;width:auto;padding:0 32px 2px 0;font:inherit;color:inherit;cursor:pointer;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 4px;-webkit-appearance:none;appearance:none;border:0;border-bottom:2px solid var(--acc);border-radius:0}
+#goal option{font:500 16px var(--sans)}
+#o-score{display:flex;align-items:center;gap:12px}
+.sc-n{font:600 clamp(36px,4vw,52px)/1 var(--serif)}
+.sc-d{font-size:14px;color:var(--mute)}.sc-d.up{color:var(--good)}.sc-d.dn{color:var(--bad)}
+.wts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-height:none}
+@media(max-width:720px){.band{grid-template-columns:1fr;padding-top:24px}#o-score{justify-items:start;text-align:left}}
+
+.deck{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
+.lo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:0;background:none;border:0}
+.lo h2{font:500 13px var(--sans);color:var(--mute)}
+.lo-n{font:inherit;margin-left:4px}
+.lo-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.lo-tab,.lo-tab.on{position:relative;min-width:128px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.lo-tab.on{border-color:var(--ink)}
+.lo-tab.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--acc);pointer-events:none}
+.lo-opts{position:absolute;inset:0 0 0 auto;padding:0 6px 0 12px;background:var(--soft)}
+.lo-add{padding:12px 16px;border:1px dashed var(--line);border-radius:var(--r)}
+.rules{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
+.chip{position:relative;display:inline-flex;flex-direction:row;align-items:center;gap:8px;padding:4px 12px;font-size:13px;font-weight:500;color:var(--ink);background:var(--panel);border:1px solid var(--line);cursor:pointer;user-select:none}
+.chip::before{content:"";flex:none;width:8px;height:8px;border:1.5px solid var(--mute);border-radius:2px;transform:rotate(45deg)}
+.chip input[type=checkbox]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.chip:has(input:checked){border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--panel))}
+.chip:has(input:checked)::before{background:var(--acc);border-color:var(--acc)}
+.chip:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+.chip.sub{padding:2px 12px;font-size:12px;border-style:dashed;margin:0}
+.chip.sel{padding:0;background:var(--soft)}.chip.sel::before{display:none}
+/* a toggle that only matters when its parent is on sits under it, joined by an elbow line */
+.rules{align-items:flex-start}
+.grp,.kids{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.kids{--cn:color-mix(in srgb,var(--mute) 55%,transparent);margin:-3px 0 0 17px;padding-left:14px}
+.kids:not(:has(>.chip:not(.hide))){display:none}
+.kids>.chip::after{content:"";position:absolute;box-sizing:border-box;left:-15px;top:-4px;bottom:-4px;width:14px;border-left:1px solid var(--cn);background:linear-gradient(var(--cn),var(--cn)) 0 50%/100% 1px no-repeat;pointer-events:none}
+.kids>.chip:last-child::after,.kids>.chip:has(+.hide)::after{bottom:50%;background:none;border-bottom:1px solid var(--cn);border-bottom-left-radius:6px}
+.chip select{width:auto;max-width:min(280px,70vw);padding:8px 12px;font:inherit;color:inherit;background:transparent;border:0}
+
+/* the build: tiles are flat, rarity is an edge, and each one names its slot */
+#o-body,#o-body.has-res{grid-template-columns:minmax(0,1fr) 336px;gap:16px}
+#out,#o-res{padding:16px}
+#out .head{margin-bottom:12px}
+#out .head h2{font-size:18px}
+.btn.pri{padding:8px 16px;font-weight:500}
+/* card look from the old version: rarity-coloured border and glow on a dark, rarity-tinted background on the site's own panel colour */
+.cat-grid .row,.cat-grid .row.on{border-radius:12px;padding:20px 12px 16px}
+.cat-grid .row{background:linear-gradient(165deg,color-mix(in srgb,var(--rc) 20%,var(--panel)),var(--panel) 75%)}
+.cat-grid .row.ex-on{opacity:.45}
+.cat-grid .pic{width:84px;height:84px;border-radius:4px;background:var(--soft)}
+#items-page .cat-grid .pic{background:none}
+.cat-grid .nm{font-weight:500}
+.slots .kd{align-self:flex-start;margin:-4px 0 4px;font-size:12px;font-weight:500;color:var(--mute)}
+.sub{font-size:20px;margin:0 0 10px}
+
+/* stat totals: a ledger that reads like the game's stat screen, full width, three columns on desktop */
+#o-res{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow:auto;display:block}
+#o-res .sub{font-size:18px;margin:0 0 4px}
+.rs{display:grid;grid-template-columns:1fr;margin:0}
+.rs li{padding:8px 8px;border-radius:0}
+.rs li:hover{background:var(--soft)}
+.rn{font-weight:500}
+.rv b{font:600 16px var(--serif)}
+
+/* My items: category index on the left, tiles on the right */
+#items-page{grid-template-columns:264px minmax(0,1fr);align-items:start;gap:24px;padding-top:24px}
+#items-page>.panel{position:sticky;top:81px;display:grid;gap:16px}
+/* header is 57px tall (56 + its border): stick both side windows right under it. Desktop only, phones pin the detail to the bottom (style.css) */
+@media(min-width:861px){#i-detail{top:81px;max-height:calc(100vh - 97px)}}
+#items-page .i-tools{display:grid}
+#items-page .i-sum{margin:0!important}
+#items-page .chips{flex-direction:column;flex-wrap:nowrap;gap:2px;margin:0!important}
+.chips .btn{display:flex;justify-content:space-between;padding:8px 12px;font-size:14px;border-color:transparent;border-radius:var(--r);background:none}
+.chips .btn:hover{background:var(--soft)}
+.chips .btn.active{background:var(--acc);color:var(--accink)}
+@media(max-width:860px){#items-page{grid-template-columns:1fr}#items-page>.panel{position:static}#items-page .chips{flex-direction:row;overflow-x:auto}}
+
+/* Skill Tree: base stats as a numeral strip, nodes as flat rows with a left edge when active */
+.tr-card{background:var(--panel)}
+.tr-card.on{border-color:color-mix(in srgb,var(--acc) 50%,var(--line));box-shadow:0 0 14px color-mix(in srgb,var(--acc) 35%,transparent)}
+.tr-card:not(.on) .tr-ic{filter:grayscale(1) brightness(.5);opacity:.7}
+dialog#settings,dialog#rune-dlg,dialog#stat-dlg{box-shadow:0 12px 40px rgba(0,0,0,.35)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#items-page .i-tools>*,#items-page .i-tools input[type=search]{width:100%;min-width:0;flex:none}
+#items-page .cat-btns{flex-wrap:wrap}
+
+/* unslop pass: no italics, no caps labels, no hue gradients or colored shadows, one icon colour, quiet rune rows */
+.d-st i{font-style:normal;color:var(--mute)}
+.dlg legend{font-size:13px;font-weight:500;letter-spacing:0;text-transform:none}
+.d-head h3,.rd-nm,.sd-sec,.detail h4,.c-lbl,.sr-n{font-weight:500}
+.d-rar{background:color-mix(in srgb,var(--rc) 16%,var(--soft));border-left:4px solid var(--rc);border-radius:4px}
+.rd-pic{background:var(--soft);box-shadow:none;border-radius:12px}
+.sr-n,.sr-n.empty{background:var(--soft);color:var(--ink);border-right:1px solid var(--line)}
+.sr-n.empty{color:var(--mute)}
+.si img,.sr-ic img,.sd-ic img{filter:var(--icf)}
+.cat-grid .row{transition:opacity .15s,box-shadow .15s,border-color .15s}
+
+/* fit: one window for the build (6 columns: 5 gear + weapon, then 3 titles + 3 runes), one for the stat totals, both on the first screen */
+.bld{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px 12px}
+.b-g{grid-column:span 6}.bld:has(.b-w) .b-g{grid-column:span 5}.b-w{grid-column:span 1}.b-t,.b-r{grid-column:span 3}
+.bld .sub{margin:0 0 8px;font:500 13px var(--sans);color:var(--mute)}
+.bld>section{display:flex;flex-direction:column}
+.bld .slots.cat-grid{gap:12px;margin:0;flex:1}
+.b-g .slots.cat-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.b-t .slots.cat-grid,.b-r .slots.cat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.b-w .slots.cat-grid{grid-template-columns:minmax(0,1fr)}
+.bld .cat-grid .row,.bld .cat-grid .row.on{gap:4px;padding:16px 8px 12px}
+.bld .cat-grid .pic{width:56px;height:56px;background:none}
+.bld .cat-grid .nm{font-size:13px}
+.bld .slots .d-st{gap:2px}.bld .slots .kd{margin:-4px 0 0}.bld .slots .qx{padding-top:8px}
+.bld .cat-grid .row.tt{min-height:0}
+@media(max-width:1100px){#o-body,#o-body.has-res{grid-template-columns:minmax(0,1fr)}#o-res{position:static;max-height:none}
+ .bld{grid-template-columns:1fr}.b-g,.b-w,.b-t,.b-r,.bld:has(.b-w) .b-g{grid-column:auto}
+ .bld .slots.cat-grid,.b-g .slots.cat-grid,.b-t .slots.cat-grid,.b-r .slots.cat-grid,.b-w .slots.cat-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
+.bld .d-st li{flex-wrap:nowrap}.sn{display:none}.bld .fn{display:none}.bld .sn{display:inline}
+.cb{width:100%;margin-top:4px;text-align:left;font-size:12px;color:var(--mute)}.cb summary{cursor:pointer}.cb .d-st{margin-top:4px}
+
+/* loadout picker: a dropdown beside the Equip button */
+#out .head-r{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:stretch;gap:8px;margin-left:auto;max-width:100%}#lo-slot{display:contents}
+.lo-menu{position:relative;min-width:0}
+.lo-menu summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;height:100%;box-sizing:border-box;padding:8px 16px;font-weight:500}
+.lo-menu summary::-webkit-details-marker{display:none}
+.lo-menu summary::after{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-2px)}
+.lo-cur{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lo-pop{position:absolute;z-index:10;top:calc(100% + 6px);right:0;width:min(260px,calc(100vw - 32px));display:grid;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.lo-pop .lo-tabs{flex-direction:column;flex-wrap:nowrap}
+.lo-pop .lo-tab,.lo-pop .lo-tab.on{min-width:0}
+.lo-pop .lo-add{padding:8px 12px}
+/* native option lists: #goal is transparent, so its options inherited a white popup with light text */
+option{background:var(--panel);color:var(--ink)}
+
+/* score: the two numbers beside it */
+.sc-x{display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-size:14px;color:var(--mute)}.sc-x>span{display:block}.sc-x b{color:var(--ink);font-weight:600}
+.obj-row{display:flex;align-items:center;gap:12px}
+
+/* Suggested build cards: stat rows as icon | value (right) | divider | name (left) */
+.bld .d-st,.bld .slots .d-st{gap:0}
+.bld .d-st li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:0;padding:3px 0}
+.bld .d-st li>.si{position:absolute;left:0;top:50%;transform:translateY(-50%)}/* icon sits outside the two columns so the divider is dead centre */
+.bld .d-st li>b{text-align:right;padding:0 10px 0 22px}
+.bld .d-st li>i{border-left:1px solid var(--line);padding-left:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* collection bonus is always shown, so its heading is plain text (no arrow, not clickable) */
+.cb-h{margin-top:2px}
+
+#gen-btn[disabled]{opacity:.7;cursor:progress}
+
+/* header row uses the same two columns as the build window and Stat totals below it. The gear is the last item of the Maximize row (pushed to its right end, level with the dropdown and Generate build), so it ends the build window's column, just before the big number, which starts the Stat totals column */
+.band{grid-template-columns:minmax(0,1fr) 336px;column-gap:16px}
+.band-l{grid-column:1;grid-row:1}
+#o-score{grid-column:2;grid-row:1}
+.obj-row #set-btn{margin-left:auto;flex:none}
+@media(max-width:1100px){.band{grid-template-columns:minmax(0,1fr) auto}}
+@media(max-width:720px){.band{grid-template-columns:1fr}.band-l,#o-score{grid-column:1;grid-row:auto}}
+
+/* first visit: a skeleton built from the real build window and Stat totals markup (transparent text, grey bars), so it takes the same space as a real build */
+.sk-on{pointer-events:none;user-select:none;position:relative}
+.sk-on,.sk-on *{color:transparent!important}
+.sk-on .sk-x{display:inline-block;background:var(--line);border-radius:4px;opacity:.55;animation:sk-pulse 1.4s ease-in-out infinite}
+.sk-on .si .sk-x{display:block;width:100%;height:100%}.sk-on .pic{background:transparent}.sk-on .sk-fill{display:block;width:100%;height:100%;border-radius:6px}
+.sk-on .sk-tog{width:34px;height:18px;border-radius:9px}
+.sk-on .btn{background:var(--soft);box-shadow:none}
+.sk-on .row,.sk-on .row.on{opacity:1;box-shadow:none}
+.sk-on .row::before,.sk-on .row::after{display:none}
+.sk-on .rs li:hover{background:none}
+.sk-on .sk-hint,.sk-on .sk-hint *{color:var(--mute)!important}.sk-on .sk-hint b{color:var(--ink)!important}
+.sk-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:12px 18px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:14px;text-align:center;white-space:nowrap}
+#o-body:not(.has-res) #o-res.sk-on{display:block}
+@keyframes sk-pulse{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.sk-on .sk-x{animation:none}}

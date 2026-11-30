@@ -340,3 +340,5 @@ dialog#min-dlg{width:min(760px,calc(100vw - 24px))}
 *::-webkit-scrollbar-thumb:hover{background:var(--acc);background-clip:padding-box}
 @supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 45%,transparent) transparent}}
 .fl-v[aria-invalid="true"]{outline:2px solid var(--bad);outline-offset:-1px}
+
+.tt-f{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.tt-f .btn{font-size:12px;padding:4px 10px;border-radius:8px}.tt-f .btn.active{background:var(--acc);border-color:var(--acc);color:var(--accink)}

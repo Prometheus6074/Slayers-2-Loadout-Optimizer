@@ -469,13 +469,14 @@ const rerun=()=>{view==='opt'?ownAgain():dirty=true};
 const ENT=[...DATA.items.map(it=>({T:0,it,key:it.n,cat:it.c})),...TT.map(t=>({T:1,it:t,key:'t:'+t.i,cat:'Titles'}))];
 const EI=Object.fromEntries(ENT.map((e,i)=>[e.key,i]));/* entry index by item name or 't:'+title id */
 const isOwn=e=>e.T?TOWN.has(e.it.i):ownedSet.has(e.it.n);
-const CATS=[...new Set(ENT.map(e=>e.cat))];
+const CATS=[...new Set(ENT.map(e=>e.cat))],TCATS=[...new Set(TT.map(t=>t.c))].sort((a,b)=>a.localeCompare(b,'en'));/* title category filter (inside the Titles section only) */
+let tCat='';
 let curCat='',sel=-1,dT=3,dR=0;/* sel = item shown in the detail window; dT / dR = tier and refine shown there *//* My items shows every category until a chip is picked (curCat); picking the same chip again, or searching, shows all again */
 const bf=o=>Object.keys(o).map(k=>k+' '+fmt(k,o[k])).join(', ');
 const rowHtml=i=>{const e=ENT[i],it=e.it,r=e.T?(TR[it.r]||1):it.r;
   return`<button type="button" class="row r${r}${e.T?' tt':''}" data-i="${i}" style="--rc:${RC[r]||RC[1]}" aria-pressed="false">${e.T?'':`<span class="pic">${ico(it)}</span>`}<span class="nm">${esc(it.n)}</span></button>`};
 $('items-cats').innerHTML=CATS.map(c=>{const ix=ENT.map((_,i)=>i).filter(i=>ENT[i].cat===c);
-  return`<section class="cat" data-c="${esc(c)}"><div class="cat-head"><h2>${esc(c)}<span class="num" data-cc></span></h2></div><div class="cat-grid">${ix.map(rowHtml).join('')}</div></section>`}).join('');
+  return`<section class="cat" data-c="${esc(c)}"><div class="cat-head"><h2>${esc(c)}<span class="num" data-cc></span></h2></div>${c==='Titles'?`<div class="tt-f">${['',...TCATS].map(x=>`<button type="button" class="btn${x?'':' active'}" data-tf="${esc(x)}">${x?esc(x):'All'}</button>`).join('')}</div>`:''}<div class="cat-grid">${ix.map(rowHtml).join('')}</div></section>`}).join('');
 $('pg-chips').innerHTML='<button type="button" class="btn hide" id="pg-exchip" aria-pressed="false" data-exchip>Unincluded <span class="num" id="pg-exnum"></span></button>'+[...CATS,'Runes'].map(c=>`<button type="button" class="btn" data-chip="${esc(c)}">${esc(c)} <span class="num"></span></button>`).join('');
 const pgRows=[];document.querySelectorAll('#items-cats .row').forEach(l=>{pgRows[+l.dataset.i]=l});
 const pgSecs=[...document.querySelectorAll('#items-cats .cat')];
@@ -522,8 +523,8 @@ function pgSort(){
 function syncOwn(){
   $('pg-total').textContent=ownText();
   pgRows.forEach((r,i)=>{const o=isOwn(ENT[i]);r.classList.toggle('on',o)});
-  pgSecs.forEach(sec=>{const ix=[...sec.querySelectorAll('.row')].map(l=>+l.dataset.i),o=ix.filter(i=>isOwn(ENT[i])).length;
-    sec.querySelector('[data-cc]').textContent=o+' of '+ix.length+(sec.dataset.c==='Titles'?' unlocked':' owned');
+  pgSecs.forEach(sec=>{const ix=[...sec.querySelectorAll('.row')].map(l=>+l.dataset.i),o=ix.filter(i=>isOwn(ENT[i])).length,fx=ix.filter(i=>!ENT[i].T||!tCat||ENT[i].it.c===tCat);/* heading follows the title filter, the sidebar chip keeps the full total */
+    sec.querySelector('[data-cc]').textContent=fx.filter(i=>isOwn(ENT[i])).length+' of '+fx.length+(sec.dataset.c==='Titles'?' unlocked':' owned');
     document.querySelector(`#pg-chips [data-chip="${sec.dataset.c}"] .num`).textContent=o+'/'+ix.length});pgSort();syncDetail()}
 function syncEx(){
   const n=exSet.size;
@@ -538,7 +539,7 @@ function pgFilter(){
   const w=$('pg-q').value.trim().toLowerCase().split(/\s+/);
   ENT.forEach((e,i)=>{const it=e.it,
     t=(e.T?[it.n,'title',it.c,it.r,...Object.keys(it.b),...Object.keys(it.cb)]:[it.n,it.c,it.k,it.cl,it.fl,it.ser]).filter(Boolean).join(' ').toLowerCase();
-    const ok=w.every(x=>t.includes(x))&&(!exOnly||exSet.has(e.key));
+    const ok=w.every(x=>t.includes(x))&&(!exOnly||exSet.has(e.key))&&(!e.T||!tCat||it.c===tCat);
     pgRows[i].classList.toggle('hide',!ok)});
   const srch=w.join('')!==''||exOnly;
   pgSecs.forEach(sec=>sec.classList.toggle('hide',!sec.querySelector('.row:not(.hide)')||(curCat&&!srch&&sec.dataset.c!==curCat)));
@@ -552,7 +553,7 @@ function clearEx(){exSet.clear();saveEx();syncEx();pgFilter();rerun()}
 function resetOwn(){if(!confirm('Clear your owned items, unlocked titles and tier / refine changes?'))return;ownedSet=new Set(DATA.owned);TOWN=new Set(DATA.titlesOwned||[]);trS={};try{localStorage.removeItem(OWN_KEY);localStorage.removeItem(TOWN_KEY);localStorage.removeItem(TR_KEY)}catch(e){}if(sel>=0&&!ENT[sel].T){const r=trOf(ENT[sel].it);dT=r.t;dR=r.rf;renderDetail()}syncOwn();pgFilter();rerun()}
 /* events */
 $('items-page').addEventListener('input',e=>e.stopPropagation());$('items-page').addEventListener('change',e=>e.stopPropagation());
-$('items-cats').addEventListener('click',e=>{const t=e.target.closest('.row');if(t)selectItem(+t.dataset.i)});
+$('items-cats').addEventListener('click',e=>{const f=e.target.closest('[data-tf]');if(f){tCat=f.dataset.tf;document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('active',x===f));syncOwn();pgFilter();return}const t=e.target.closest('.row');if(t)selectItem(+t.dataset.i)});
 for(const id of['i-detail']){const bx=$(id);
   bx.addEventListener('change',e=>{const t=e.target,s=curSel();if(s<0)return;
     if(t.matches('[data-dp]'))setMany([s],t.checked);else if(t.matches('[data-dx]'))setEx([s],t.checked);

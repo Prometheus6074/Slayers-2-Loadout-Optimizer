@@ -16,19 +16,62 @@ let exSet=new Set();
 try{const sv=JSON.parse(localStorage.getItem(EX_KEY));if(Array.isArray(sv))exSet=new Set(sv)}catch(e){}
 const saveEx=()=>{try{localStorage.setItem(EX_KEY,JSON.stringify([...exSet]))}catch(e){}};
 const nz=(id,d)=>{const v=parseFloat($(id).value);return isNaN(v)?d:v};
-$('wts').innerHTML=ST.map(k=>`<label>${k}<input type="number" min="0" step="any" value="0" data-w="${k}"></label>`).join('');
+/* every goal the pickers offer: the metrics, then every stat total */
+const GL=[['exp','Average damage'],['hit','Non-CRIT hit damage'],['crit','CRIT hit damage'],['def','Survivability'],['dr','Damage reduction'],['fish','Fishing value per minute']];
+const PCT=k=>/Factor|Regen|Crit/.test(k)&&!/^Max(?! Health Factor)|Block Points/.test(k);
+const GST=ST.filter(k=>!BOOL.has(k)&&k!=='Max Health Factor');
+const gUnit=k=>k==='dr'||(k.startsWith('s:')&&PCT(k.slice(2)))?100:1;/* minimums are typed the way the numbers are shown: percent stats as percent */
+/* Both goals: a button that shows the choice and one modal to change it (gT = the one being edited); #goal / #goal2 (hidden) hold the values. Metrics borrow the icon of the stat they follow most */
+const GI={exp:'Additional Damage',hit:'Additional Damage',crit:'Crit Damage Factor',def:'Damage Reduction',dr:'Damage Reduction Factor',fish:'Fishing Luck Factor'};
+const gLabel=v=>!v?'Nothing':v.startsWith('s:')?v.slice(2):GL.find(g=>g[0]===v)[1];
+const gIcon=v=>{const id=v&&(DATA.si||{})[v.startsWith('s:')?v.slice(2):GI[v]];return`<span class="si">${id?`<img src="icons/${id}.webp" alt="" onerror="this.remove()">`:''}</span>`};
+/* goals that were merged into a stat; saved settings still say the old name */
+const OLDG={hp:'s:Max Health',spd:'s:Movement Speed Factor'};
+const okGoal=v=>typeof v==='string'&&(v in OLDG||GL.some(g=>g[0]===v)||(v.startsWith('s:')&&GST.includes(v.slice(2))));
+let gT;/* the hidden input the open modal edits; its button is the next element */
+function setGoalV(el,v){if(typeof el==='string')el=$(el);v=OLDG[v]||v;if(v&&!okGoal(v))v='';if(!v&&el.id!=='goal2')v='exp';el.value=v;if(el.id==='goal2'){if(v)$('g2-on').checked=true;$('g2-wrap').hidden=!$('g2-on').checked}el.nextElementSibling.innerHTML=gIcon(v)+`<span>${gLabel(v)}</span>`}
+const setGoal2=v=>setGoalV('goal2',v);
+const g2Opt=(v,t)=>`<button type="button" class="btn g2-o${v===gT.value?' on':''}" data-g2="${v}">${gIcon(v)}<span>${t}</span></button>`;
+const openGoal=el=>{gT=el;const two=el.id==='goal2';$('g2-title').textContent=two?'Secondary maximization':el.id==='goal'?'Maximize':'Minimum';$('g2-hint').hidden=!two;$('g2-body').innerHTML=`<div class="g2-l">${two?g2Opt('','Nothing'):''}<div class="g2-h">Metrics</div>${GL.map(([v,t])=>g2Opt(v,t)).join('')}<div class="g2-h">Stats</div>${GST.map(k=>g2Opt('s:'+k,SHORT[k]||k)).join('')}</div>`;$('goal2-dlg').showModal()};
+$('goal-btn').onclick=()=>openGoal($('goal'));$('goal2-btn').onclick=()=>openGoal($('goal2'));
+/* Settings toggle: on shows the secondary button, off clears the secondary goal and hides it */
+$('g2-on').onchange=()=>{if(!$('g2-on').checked)$('goal2').value='';setGoal2($('goal2').value)};
+$('goal2-dlg').addEventListener('click',e=>{const b=e.target.closest('[data-g2]');
+  if(b){setGoalV(gT,b.dataset.g2);if(gT.className==='fl-k')flUnit(gT.parentNode);saveSet();$('goal2-dlg').close()}else if(e.target===$('goal2-dlg')||e.target.closest('[data-dlg-close]'))$('goal2-dlg').close()});
+setGoalV('goal','exp');setGoal2('');
+const flUnit=d=>d.querySelector('.fl-u').textContent=gUnit(d.querySelector('.fl-k').value)===100?'%':'';
+function addFloor(k,v){const d=document.createElement('div');d.className='fl';
+  d.innerHTML=`<input type="hidden" class="fl-k"><button type="button" class="btn sec-b fl-b"></button><input class="fl-v" type="number" step="any" placeholder="at least"><span class="fl-u"></span><button type="button" class="btn fl-x" aria-label="Remove minimum">\u00d7</button>`;
+  setGoalV(d.querySelector('.fl-k'),k);
+  d.querySelector('.fl-v').value=v??'';flUnit(d);$('floors').append(d)}
+const getMore=()=>({goal2:$('goal2').value,rows:[...document.querySelectorAll('#floors .fl')].map(d=>({k:d.querySelector('.fl-k').value,v:d.querySelector('.fl-v').value}))});
+function setMore(o){setGoal2(o.goal2||'');
+  $('floors').innerHTML='';(o.rows||[]).filter(r=>r.k!=='spd').forEach(r=>addFloor(r.k,r.v))/* an old Movement speed minimum was in other units, so it is dropped */}
+const moreParams=()=>{const m=getMore();return{goal2:m.goal2,fl:m.rows.map(r=>({k:r.k,min:parseFloat(r.v)/gUnit(r.k)})).filter(x=>isFinite(x.min))}};
+const MIN_BTN='<button type="button" class="btn set-min">Set minimum<span class="badge hide" data-minn></span></button>';
+const syncMin=()=>{const n=moreParams().fl.length;document.querySelectorAll('[data-minn]').forEach(b=>{b.textContent=n;b.classList.toggle('hide',!n)})};/* badge = minimums that have a number */
+/* a minimum needs a number: closing (X, backdrop, Esc) and adding another are held back until the empty row is filled or removed */
+const emptyFl=()=>[...document.querySelectorAll('#floors .fl-v')].find(i=>!isFinite(parseFloat(i.value)));
+const holdEmpty=()=>{const e=emptyFl();if(e)e.setAttribute('aria-invalid','true'),e.focus();return!!e};
+$('min-dlg').addEventListener('click',e=>{if((e.target===$('min-dlg')||e.target.closest('[data-dlg-close]'))&&!holdEmpty())$('min-dlg').close()});
+$('min-dlg').addEventListener('cancel',e=>{if(holdEmpty())e.preventDefault()});
+$('floors').addEventListener('input',e=>e.target.removeAttribute('aria-invalid'));
+document.addEventListener('click',e=>{if(e.target.closest('.set-min'))$('min-dlg').showModal()});
+$('fl-add').onclick=()=>{if(holdEmpty())return;addFloor();saveSet();syncMin();$('floors').lastElementChild.querySelector('.fl-v').focus()};
+$('floors').addEventListener('click',e=>{const b=e.target.closest('.fl-b');if(b)openGoal(b.previousElementSibling);const x=e.target.closest('.fl-x');if(x){x.parentNode.remove();saveSet();syncMin()}});
 function vec(it,tier,rl){
   const v=new Array(D).fill(0),tm=it.g?TM[tier-1]:1;
   for(const k in it.s){let x=it.s[k];
     if(!BOOL.has(k)){x*=tm;if(it.rf&&rl>0&&it.rf.st.includes(k)){const sh=it.rf.sh[k];x*=sh===undefined?1+(RM[rl]-1)/2:1+(RM[rl]-1)*sh}}
     v[I[k]]=x}
   return v}
-/* tier and refine of every item. Edited on My items. Every item starts at tier 1 and +0 */
+/* tier and refine of every item. Edited on My items. Every owned item starts at tier 1 and +0 */
 const TR_KEY='ouwland-tier-refine',isW=i=>i.k==='Toolbar';
 let trS={};
 try{const sv=JSON.parse(localStorage.getItem(TR_KEY));if(sv&&typeof sv==='object'&&!Array.isArray(sv))trS=sv}catch(e){}
 const saveTr=()=>{try{localStorage.setItem(TR_KEY,JSON.stringify(trS))}catch(e){}};
-const trOf=it=>{const s0=(DATA.tr||{})[it.n]||{},u=trS[it.n]||{};
+/* an item that is not owned is read at its best (tier 3, refine +10) so the calculation shows what it could do once you have it */
+const trOf=it=>{if(!ownedSet.has(it.n))return{t:it.g?3:1,rf:it.rf?10:0};const s0=(DATA.tr||{})[it.n]||{},u=trS[it.n]||{};
   return{t:it.g?Math.min(3,Math.max(1,+(u.t??s0.t??1)||1)):1,rf:it.rf?Math.min(10,Math.max(0,+(u.rf??s0.rf??0)||0)):0}};
 const itv=it=>{const r=trOf(it);return vec(it,r.t,r.rf)};
 function total(vs){const T=new Array(D).fill(0);for(const v of vs)for(let d=0;d<D;d++)T[d]=HI[d]?Math.max(T[d],v[d]):T[d]+v[d];return T}
@@ -124,6 +167,15 @@ function skVecs(){const o=skAll(),fd=new Array(D).fill(0),rv=new Array(D).fill(0
   return{fd,rv}}
 let last=null,lastEx=null;/* the suggestion on screen, so "Equip" knows what to save */
 let brk=null;/* what the Stat totals on screen were built from, so a click on a stat can show where its number came from */
+/* Fishing value per minute, in Wen, from the game's own tables (Angler Catch / Bite / Config / Profiles). Reference setup: Legendary Fishing Rod (luck .5, bite 3) + Golden Tentacle bait (luck .4, bite 1, tier 3), perfect reeling, no school or Angler-tree bonuses.
+   Luck only scales the Legendary and Items weights; Bite Speed only shortens the 4 to 9 s bite wait, so the reel and recast time dilute it.
+   shortcut: bait and rod are fixed, so a different rod or bait shifts the numbers; make them settings if that matters. */
+const FISH_CATS=[/* [bait-table weight, Wen when sold (price x .44), reel seconds (1 / Gain x Rate), scaled by luck] */
+  [6.22,.44*75*.75,1/.32],/* Common: a quarter of the pool (Metal Scraps, Silk Thread) cannot be sold */
+  [35.41,.44*200*30/31.5,1/.2],/* Rare: Refinement Ore cannot be sold */
+  [54.49,.44*650,1/.15,1],/* Legendary */
+  [3.88,0,1/(.15*.6),1]];/* Items: gear and materials, not sellable fish */
+const FISH_LUCK0=.9,FISH_BITE0=4,FISH_GAP=3;/* rod + bait luck; rod + bait bite multiplier; seconds to collect and recast (the game's auto-recast delay) */
 function metrics(T,p){
   const g=n=>T[I[n]];
   const hit=(M1BASE*(p.mm||1)+p.base+g('Additional Damage'))*(1+g('Additional Damage Factor'))*M1K;
@@ -131,11 +183,17 @@ function metrics(T,p){
   const hp=(p.hp+g('Max Health'))*(1+g('Max Health Factor'));
   const r=g('Damage Reduction Factor'),eff=r<=.4?r:.4+.2*(1-Math.exp(-(r-.4)/.2));
   let s=g('Movement Speed Factor');if(s>.25)s=.25+(s-.25)*.4;
-  return{hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:1-Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)/h),0)/p.hs.length),cp,m}}
+  const L=FISH_LUCK0+g('Fishing Luck Factor'),W=FISH_CATS.map(c=>c[0]*(c[3]?1+L:1)),WS=W.reduce((a,b)=>a+b),
+    avg=i=>W.reduce((a,w,k)=>a+w*FISH_CATS[k][i],0)/WS,
+    fish=60*avg(1)/(6.5/(FISH_BITE0*(1+g('Bite Speed Factor')))+FISH_GAP+avg(2));
+  return{fish,hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:1-Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)/h),0)/p.hs.length),cp,m}}
 function hitSizes(){const lo=5,hi=500,n=9;return Array.from({length:n},(_,i)=>lo*Math.pow(hi/lo,i/(n-1)))}
 function params(){const a=skBase();return{hs:hitSizes(),base:a.base,cc:a.cc,cb:a.cb,hp:a.hp,sta:TREE.base.sta,bp:TREE.base.block,goal:$('goal').value,
-  w:ST.map(k=>Math.max(0,parseFloat(document.querySelector(`[data-w="${k}"]`).value)||0))}}
-function scorer(p){return p.goal==='custom'?T=>T.reduce((a,x,d)=>a+x*p.w[d],0):T=>metrics(T,p)[p.goal]}
+  fd:skVecs().fd,...moreParams()}}
+/* the stats the Stat totals panel shows as final values (base and multipliers included); any other stat is its plain total plus the tree stats kept in the base fields */
+const FINM={'Max Health':M=>M.hp,'Max Stamina':M=>M.sta,'Block Points':M=>M.bp,'Crit Chance':M=>M.cp,'Crit Damage Factor':M=>M.m-1-CRITBASE};
+function scorer(p,goal=p.goal){if(!goal.startsWith('s:'))return T=>metrics(T,p)[goal];
+  const k=goal.slice(2),d=I[k];return FINM[k]?T=>FINM[k](metrics(T,p)):T=>T[d]+p.fd[d]}
 /* ---------- Generate build: live percentage, spinner and a green tick when done ----------
    The search runs in short slices (GEN_SLICE ms) and hands the page back to the browser between them, so it can repaint and the number can move.
    GEN.p is how far the whole run has got (0..1). The button shows it eased, and it never goes backwards. GEN.tok numbers the runs: a newer run cancels an older one. */
@@ -184,18 +242,20 @@ function genStart(){
   if(!gfxBtn.style.minWidth)gfxLock();
   Object.assign(GEN,{p:0,a:0,b:1,shown:0,fin:false,on:true,due:performance.now()+GEN_SLICE});
   gfxBtn.disabled=true;gfxBtn.classList.remove('gfx-done');gfxBtn.classList.add('gfx-run');gfxBtn.setAttribute('aria-busy','true');
-  gfxBtn.innerHTML=GEN_RUN;GEN.n=gfxBtn.querySelector('.gfx-n');gfxBtn.style.setProperty('--gp',0);gfxSr.textContent='Generating build';
+  $('gen-cancel').classList.remove('hide');gfxBtn.innerHTML=GEN_RUN;GEN.n=gfxBtn.querySelector('.gfx-n');gfxBtn.style.setProperty('--gp',0);gfxSr.textContent='Generating build';
   GEN.raf=requestAnimationFrame(genFrame)}
-function genIdle(){clearTimeout(GEN.timer);gfxBtn.classList.remove('gfx-run','gfx-done');gfxBtn.removeAttribute('aria-busy');gfxBtn.disabled=false;gfxBtn.textContent='Generate build'}
-function genEnd(ok){/* ok: a build was drawn. If not (nothing matched, or an error) the button just goes back to normal */
+function genIdle(){$('gen-cancel').classList.add('hide');clearTimeout(GEN.timer);gfxBtn.classList.remove('gfx-run','gfx-done');gfxBtn.removeAttribute('aria-busy');gfxBtn.disabled=false;gfxBtn.textContent='Generate build'}
+function genEnd(ok){$('gen-cancel').classList.add('hide');/* ok: a build was drawn. If not (nothing matched, or an error) the button just goes back to normal */
   if(!ok){GEN.on=false;cancelAnimationFrame(GEN.raf);genIdle();return}
   GEN.fin=true;/* ease up to 100%, hold a moment, then the green tick for GEN_DONE_MS */
   GEN.timer=setTimeout(()=>{GEN.on=false;cancelAnimationFrame(GEN.raf);
     gfxBtn.classList.remove('gfx-run');gfxBtn.classList.add('gfx-done');gfxBtn.disabled=false;gfxBtn.removeAttribute('aria-busy');
     gfxBtn.innerHTML=GEN_OK;gfxSr.textContent='Build ready';GEN.timer=setTimeout(genIdle,GEN_DONE_MS)},450)}
+/* Cancel: a newer token stops the search at its next slice; the screen goes back to the last finished build */
+$('gen-cancel').onclick=()=>{GEN.tok++;GEN.on=false;cancelAnimationFrame(GEN.raf);genIdle();run('restore')};
 /* what an item clashes on: its exclusivity key (a coat and a belt share the Haori category but fit together) or, without one, its category */
 const ck=c=>c.x||'c:'+c.k;
-async function solve(C,f,S,fs,base,TQ,lb,RQ){
+async function solve(C,f,S,fs,base,TQ,lb,RQ,ok){
   const tok=GEN.tok;if(performance.now()>GEN.due)await genYield(tok);/* many short searches in a row still give the page a turn */
   base=base||new Array(D).fill(0);TQ=TQ||0;RQ=RQ||0;
   const N=C.length,gp=c=>c.R?2:c.T?1:0,KS=[5,TSLOTS,Math.max(1,RQ)];/* group 0 = items, 1 = titles, 2 = runes */
@@ -205,8 +265,8 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ){
     for(let i=N-1;i>=0;i--)t[i]=gp(C[i])===g?t[i+1].map((a,d)=>{const b=a.slice(),x=C[i].v[d];if(x>0){b.push(x);b.sort((p,q)=>q-p);if(b.length>KS[g])b.pop()}return b}):t[i+1];
     return t};
   const tops=[0,1,2].map(mk),cnt=[0,1,2].map(g=>{const a=new Array(N+1).fill(0);for(let i=N-1;i>=0;i--)a[i]=a[i+1]+(gp(C[i])===g?1:0);return a});
-  const ub=(T,i,r)=>{const U=T.slice();for(let d=0;d<D;d++)for(let g=0;g<3;g++){const t=tops[g][i][d];if(HI[d]){if(t.length&&t[0]>U[d])U[d]=t[0]}else for(let q=0;q<r[g]&&q<t.length;q++)U[d]+=t[q]}return f(U)};
-  let best=lb===undefined?-1:lb,bs=null,nodes=0,cut=false;const used=new Set();
+  const ub=(T,i,r)=>{const U=T.slice();for(let d=0;d<D;d++)for(let g=0;g<3;g++){const t=tops[g][i][d];if(HI[d]){if(t.length&&t[0]>U[d])U[d]=t[0]}else for(let q=0;q<r[g]&&q<t.length;q++)U[d]+=t[q]}return ok&&!ok(U)?-Infinity:f(U)};
+  let best=lb===undefined?-Infinity:lb,bs=null,nodes=0,cut=false;const used=new Set();
   const keys=c=>[ck(c)];
   if(fs)keys(fs).forEach(k=>used.add(k));
   const set=fs?[fs]:[],r=[S-(fs?1:0),TQ,RQ];/* r = slots still to fill in each group */
@@ -214,7 +274,7 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ){
      so the share is split that way (the first branches are the big ones). pa only ever rises. */
   let pa=0;
   function* dfs(i,T,a,b){
-    if(!r[0]&&!r[1]&&!r[2]){const s=f(T);if(s>best){best=s;bs=set.slice()}return}
+    if(!r[0]&&!r[1]&&!r[2]){if(ok&&!ok(T))return;const s=f(T);if(s>best){best=s;bs=set.slice()}return}
     const n=N-i,k=r[0]+r[1]+r[2];
     for(let j=i;j<N;j++){
       if(cnt[0][j]<r[0]||cnt[1][j]<r[1]||cnt[2][j]<r[2])break;
@@ -232,14 +292,15 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ){
   while(!it.next().done)await genYield(tok);
   GEN.set(1);
   return{set:bs,cut}}
-const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen|Crit/.test(k)&&!/^Max(?! Health Factor)|Block Points/.test(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
+const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(PCT(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
 /* order of the Stat totals list, the same as the game's stat screen read left to right, top to bottom; stats not listed follow in their usual order and Sun Immunity is last */
 const SORD=['Max Health','Damage Reduction','Damage Reduction Factor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
 const sRank=k=>k==='Sun Immunity'?1e3:SORD.includes(k)?SORD.indexOf(k):SORD.length;
 const n2=(x,d=1)=>(Math.round(x*10**d)/10**d).toLocaleString('en',{maximumFractionDigits:d});
-const GOALS={exp:['Average damage',v=>n2(v,2)],hit:['Non-CRIT hit damage',v=>n2(v,2)],crit:['CRIT hit damage',v=>n2(v,2)],hp:['Max HP',v=>n2(v,0)],def:['Survivability (hits you can take, any hit size)',v=>n2(v,2)],dr:['Damage reduction',v=>n2(v*100,1)+'%'],spd:['Movement speed',v=>'×'+n2(v,3)],custom:['Custom score',v=>n2(v,2)]};
+const GOALS={exp:['Average damage',v=>n2(v,2)],hit:['Non-CRIT hit damage',v=>n2(v,2)],crit:['CRIT hit damage',v=>n2(v,2)],def:['Survivability (hits you can take, any hit size)',v=>n2(v,2)],dr:['Damage reduction',v=>n2(v*100,1)+'%'],fish:['Fishing value per minute',v=>n2(v,0)]};
+const gInfo=v=>v.startsWith('s:')?[v.slice(2),x=>fmt(v.slice(2),x)]:GOALS[v];
 const LAST_KEY='s2lo-last-build';/* the last suggested build, kept so a refresh shows it again without searching */
-function lastSave(set,tis,rus,wch,p){try{localStorage.setItem(LAST_KEY,JSON.stringify({goal:p.goal,dlo:$('dlo').value,dhi:$('dhi').value,w:p.w,items:set.map(c=>c.n),titles:tis.map(c=>c.i),runes:rus.map(c=>c.id),weapon:wch?wch.n:null}))}catch(e){}}
+function lastSave(set,tis,rus,wch,p){try{localStorage.setItem(LAST_KEY,JSON.stringify({goal:p.goal,dlo:$('dlo').value,dhi:$('dhi').value,more:getMore(),items:set.map(c=>c.n),titles:tis.map(c=>c.i),runes:rus.map(c=>c.id),weapon:wch?wch.n:null}))}catch(e){}}
 function lastLoad(){try{const o=JSON.parse(localStorage.getItem(LAST_KEY));return o&&Array.isArray(o.items)&&Array.isArray(o.titles)&&Array.isArray(o.runes)?o:null}catch(e){return null}}
 /* run(true) = make a build, with the button showing progress; anything else (lists refresh, 'restore') is instant, as before */
 async function run(force){
@@ -249,8 +310,11 @@ async function run(force){
   try{const ok=await runCore(true);if(GEN.tok===tok)genEnd(ok===true)}
   catch(e){if(e===GEN_CANCEL)return;if(GEN.tok===tok)genEnd(false);throw e}}
 async function runCore(force){/* without force only the setting lists are refreshed; a build is made only when the person asks for one */
-  const p=params(),f=scorer(p),fOf=w=>scorer({...p,mm:w?msMul(w.n):1});let F=f;/* F scores with the mastery of the weapon being tried; f (no mastery) only decides which stats matter */
-  for(const[id,sh]of[['f-hp',[]],['f-cus',['custom']]])$(id).classList.toggle('hide',!sh.includes(p.goal));/* base damage / crit / HP come from the Skill Tree, so only the Defense and custom-weight fields ever show */
+  const p=params();let G=p.goal,XT,f=scorer(p),F=f;const fOf=w=>scorer({...p,mm:w?msMul(w.n):1},G);
+  /* minimums: the ones the person set, plus (second pass only) the main goal staying within the allowed loss; scored with the weapon being tried */
+  const okOf=w=>{const q={...p,mm:w?msMul(w.n):1},fl=p.fl.map(x=>[scorer(q,x.k),x.min]);if(XT!==undefined)fl.push([scorer(q,p.goal),XT]);return fl.length?T=>fl.every(([g,m])=>g(T)>=m-1e-9):null};
+  let OK=okOf(null);const setG=g=>{G=g;F=f=scorer(p,g);OK=okOf(null)};/* F scores with the mastery of the weapon being tried; f (no mastery) only decides which stats matter */
+  for(const[id,sh]of[['f-hp',[]]])$(id).classList.toggle('hide',!sh.includes(p.goal));/* base damage / crit / HP come from the Skill Tree, so only the Defense and custom-weight fields ever show */
   $('f-rng').classList.add('hide');/* Smallest / Biggest hit are hidden; the defaults (5 and 500) always apply */
   let base0=DATA.items.filter(i=>!isW(i)),wb0=DATA.items.filter(i=>isW(i)&&(!i.rq||i.rq.includes(RACE)));
   if(exSet.size){base0=base0.filter(i=>!exSet.has(i.n));wb0=wb0.filter(i=>!exSet.has(i.n))}
@@ -301,8 +365,8 @@ async function runCore(force){/* without force only the setting lists are refres
   if(!restored){const all=[...TP,...RP,...C],mx=new Array(D).fill(0),top=new Array(D).fill(0);
     all.forEach(c=>c.v.forEach((x,d)=>{if(x>mx[d])mx[d]=x}));
     for(let d=0;d<D;d++)top[d]=[...C,...TP,...RP].map(c=>c.v[d]).sort((a,b)=>b-a).slice(0,5).reduce((a,x)=>a+x,0);
-    const rich=total([BASE,top]),f0=f(BASE),f1=f(rich),rel=mx.map((m,d)=>{if(!m)return false;
-      const up=(B,v)=>{const U=B.slice();U[d]+=m;return f(U)>v+1e-9*(1+Math.abs(v))};return up(BASE,f0)||up(rich,f1)});
+    const rich=total([BASE,top]),rdr=[f,...(p.goal2?[scorer(p,p.goal2)]:[]),...p.fl.map(x=>scorer(p,x.k))],f0=rdr.map(g=>g(BASE)),f1=rdr.map(g=>g(rich)),rel=mx.map((m,d)=>{if(!m)return false;
+      const up=(B,v)=>{const U=B.slice();U[d]+=m;return rdr.some((g,i)=>g(U)>v[i]+1e-9*(1+Math.abs(v[i])))};return up(BASE,f0)||up(rich,f1)});
     const thin=(cand,K)=>cand.filter((a,x)=>cand.filter((b,y)=>y!==x&&rel.every((r,d)=>!r||b.v[d]>=a.v[d])&&(rel.some((r,d)=>r&&b.v[d]>a.v[d])||y<x)).length<K);
     TP=thin(TP,TSLOTS);RP=thin(RP,RSLOTS);
     /* items: an item is never needed when another item with the same clash key matches or beats it on every stat the goal reads. Lanterns are kept for the lantern choice */
@@ -315,7 +379,7 @@ async function runCore(force){/* without force only the setting lists are refres
       tr.forEach(a=>{if(!sky.some(b=>rd.every(d=>b.v[d]>=a.v[d])))sky.push(a)});
       RP=sky}}
   /* B = what is already counted (titles, the weapon); lb = a score the search has to beat */
-  const pick=async(pool,one,B,lb)=>{let r={set:null};for(let S=5;S>0&&!r.set;S--)r=await solve(pool.concat(TP,RP),F,S,one,B||BASE,Math.min(TSLOTS,TP.length),lb,RP.length?1:0);return r};
+  const pick=async(pool,one,B,lb)=>{let r={set:null};for(let S=5;S>0&&!r.set;S--)r=await solve(pool.concat(TP,RP),F,S,one,B||BASE,Math.min(TSLOTS,TP.length),lb,RP.length?1:0,OK);return r};
   const lanternSearch=async(B,lb)=>{
     if(auto&&L.length){
       let res={set:null},bs=lb===undefined?-Infinity:lb,cut=false;const s0=GEN.a,s1=GEN.b;
@@ -329,23 +393,27 @@ async function runCore(force){/* without force only the setting lists are refres
   const weaponSearch=async(ws,search)=>{let res={set:null},wb=null,bs=-Infinity,cut=false;
     const order=ws.slice().sort((a,b)=>fOf(b)(total([BASE,b.v]))-fOf(a)(total([BASE,a.v]))),s0=GEN.a,s1=GEN.b;
     for(const [wi,w] of order.entries()){GEN.scope(s0+(s1-s0)*wi/order.length,s0+(s1-s0)*(wi+1)/order.length);/* each weapon gets an equal share */
-      F=fOf(w);const B=total([BASE,w.v]),r=await search(B,bs>-Infinity?bs:undefined);cut=cut||r.cut;
+      F=fOf(w);OK=okOf(w);const B=total([BASE,w.v]),r=await search(B,bs>-Infinity?bs:undefined);cut=cut||r.cut;
       if(r.set){const sc=F(total([B,...r.set.map(c=>c.v)]));if(sc>bs+1e-12){bs=sc;res=r;wb=w}}}
-    GEN.scope(s0,s1);GEN.set(1);F=f;res.cut=cut;return{res,wb}};
+    GEN.scope(s0,s1);GEN.set(1);F=f;OK=okOf(null);res.cut=cut;return{res,wb}};
   const wcands=wOn?(wAuto?pruneW(wl.map(wv)):(fw?[fw]:[])):[];
   let res,wch=null;
+  const search=async()=>{if(wcands.length){const x=await weaponSearch(wcands,lanternSearch);wch=x.wb;return x.res}return lanternSearch(BASE)};
   if(restored){res=restored.res;wch=restored.wch}
-  else if(wcands.length){const x=await weaponSearch(wcands,lanternSearch);res=x.res;wch=x.wb}
-  else res=await lanternSearch(BASE);
+  else{const two=!!p.goal2;if(two)GEN.scope(0,.5);res=await search();
+    /* second goal: the best the main goal can do is the yardstick; then the second goal is maximized among builds that still reach it (ties on the main goal) */
+    if(two&&res.set){const w1=wch,P=fOf(wch)(total([BASE,...(wch?[wch.v]:[]),...res.set.map(c=>c.v)]));
+      XT=P;setG(p.goal2);GEN.scope(.5,1);const r2=await search();XT=undefined;setG(p.goal);GEN.scope(0,1);
+      if(r2.set)res=r2;else wch=w1}}
   $('o-res').classList.remove('sk-on');/* the first-visit skeleton goes away with the first real render */
   const out=$('out');$('lo-park').append($('lo-menu'));/* park the picker so the redraw below cannot delete it */
-  if(!res.set){out.innerHTML='<div class="empty">No items match these filters.</div>';$('o-res').innerHTML='';$('o-score').innerHTML='';brk=null;$('o-body').classList.remove('has-res');syncLoBar();return false}
+  if(!res.set){out.innerHTML='<div class="empty">'+(p.fl.length?'No build reaches these minimums. '+MIN_BTN:'No items match these filters.')+'</div>';$('o-res').innerHTML='';$('o-score').innerHTML='';brk=null;$('o-body').classList.remove('has-res');syncLoBar();return false}
   const set=res.set.filter(c=>!c.T&&!c.R).sort((a,b)=>a.c.localeCompare(b.c)||a.k.localeCompare(b.k)),tis=res.set.filter(c=>c.T).sort((a,b)=>a.n.localeCompare(b.n)),rus=res.set.filter(c=>c.R).flatMap(c=>c.parts).sort((a,b)=>b.r-a.r||a.n.localeCompare(b.n));
   last={set:set.slice(),tis:tis.slice(),rus:rus.slice(),wch};
   const lo=LO.list[LO.sel],cur=lo.items.filter(c=>wOn||!isW(byName[c.n])).map(c=>vec(byName[c.n],c.t,c.rf)),
     ctv=tOn?lo.titles.map(i=>tById[i]).map(t=>tvec(TOWN.has(t.i)?t.b:tadd(t.b,t.cb))):[],crv=rOn?(lo.runes||[]).map(ruById).filter(Boolean).map(ruVec):[],emp=!cur.length&&!ctv.length&&!crv.length;
   const T=total([BASE,...set.map(c=>c.v),...tis.map(c=>c.v),...rus.map(c=>c.v),...(wch?[wch.v]:[])]),TC=total([BASE,...cur,...ctv,...crv]);
-  const g=GOALS[p.goal];
+  const g=gInfo(p.goal);
   const sc=fOf(wch)(T);
   const qx=k=>`<label class="qx"><input type="checkbox" data-qx="${esc(k).replace(/"/g,'&quot;')}">Exclude</label>`;
   /* each card carries its own stats (stats are read at the tier and refine chosen on the left) */
@@ -369,7 +437,7 @@ async function runCore(force){/* without force only the setting lists are refres
   const mT=metrics(T,p),mC=metrics(TC,p);
   /* Stat totals show what the game shows. Max Health, Max Stamina, Block Points, Crit Chance and Crit Damage Factor are the final values (base and multipliers included, as in metrics());
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
-  const FIN=M=>({'Max Health':M.hp,'Max Stamina':M.sta,'Block Points':M.bp,'Crit Chance':M.cp,'Crit Damage Factor':M.m-1-CRITBASE}),
+  const FIN=M=>{const o={};for(const k in FINM)o[k]=FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
     fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
@@ -380,7 +448,7 @@ async function runCore(force){/* without force only the setting lists are refres
   ${exNote}${res.cut?'<p class="warn">Search hit its time limit, so this may not be the exact best set.</p>':''}
   <div class="bld"><section class="b-g"><h2 class="sub">Gear</h2><div class="slots cat-grid">${set.map(card).join('')}</div></section>${wsec}${tsec}${rsec}</div>`;
   $('lo-slot').append($('lo-menu'));
-  $('o-res').innerHTML=`<h2 class="sub">Stat totals</h2><ul class="rs">${sr}</ul>`;
+  $('o-res').innerHTML=`<div class="res-h"><h2 class="sub">Stat totals</h2>${MIN_BTN}</div><ul class="rs">${sr}</ul>`;
   {const mW=metrics(T,{...p,mm:wch?msMul(wch.n):1});/* the weapon's own mastery counts here, as in the score */
   $('o-score').innerHTML=`<b class="sc-n num">${g[1](sc)}</b><span class="sc-x" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px">${[['exp','Avg DMG',mW.exp],['crit','Crit hit DMG',mW.crit],['hit','M1 DMG',mW.hit]].filter(r=>['exp','crit','hit'].includes(p.goal)?r[0]!==p.goal:r[0]!=='exp').map(r=>`<span style="display:block">${r[1]} <b class="num">${n2(r[2],2)}</b></span>`).join('')}</span>`}
   brk={set,tis,rus,wch,tOn,TD};if(force===true)lastSave(set,tis,rus,wch,p);
@@ -517,22 +585,23 @@ $('lo-tabs').addEventListener('keydown',e=>{const t=e.target.closest('[data-lo-e
   if(e.key==='Enter')endRename(+t.dataset.loEdit,t.value);else if(e.key==='Escape')endRename(+t.dataset.loEdit,null)});
 $('lo-tabs').addEventListener('focusout',e=>{const t=e.target.closest&&e.target.closest('[data-lo-edit]');if(t)endRename(+t.dataset.loEdit,t.value)});
 function syncLoBar(){
+  syncMin();
   $('lo-cur').textContent=loName(LO.sel);
   const b=$('lo-equip');if(!b)return;/* the button is drawn with the results */
   b.disabled=!last;b.textContent='Equip to '+loName(LO.sel);b.title='Equip suggested set to '+loName(LO.sel)}
-function pickLo(i){$('lo-menu').open=false;LO.sel=i;saveLo();renderLoBar();clearTimeout(tm);run(built)}
+function pickLo(i){$('lo-menu').open=false;LO.sel=i;saveLo();renderLoBar();clearTimeout(tm);run(built?"restore":!1)}
 $('lo-tabs').addEventListener('click',e=>{
   const x=e.target.closest('[data-lo-del]'),b=e.target.closest('[data-lo]'),r=e.target.closest('[data-lo-ren]');
   if(r){renaming=+r.dataset.loRen;renderLoBar();return}
   if(x){renaming=-1;if(LO.list.length<=2)return;const i=+x.dataset.loDel;
     if(!confirm('Delete "'+loName(i)+'"?'))return;
-    LO.list.splice(i,1);if(i<LO.sel)LO.sel--;LO.sel=Math.min(LO.sel,LO.list.length-1);saveLo();renderLoBar();clearTimeout(tm);run(built)}
+    LO.list.splice(i,1);if(i<LO.sel)LO.sel--;LO.sel=Math.min(LO.sel,LO.list.length-1);saveLo();renderLoBar();clearTimeout(tm);run(built?"restore":!1)}
   else if(b)pickLo(+b.dataset.lo)});
 document.addEventListener('click',e=>{if(!e.composedPath().includes($('lo-menu')))$('lo-menu').open=false});
 $('lo-add').onclick=()=>{let k=LO.list.length+1;while(LO.list.some(l=>l.name.trim()==='Loadout '+k))k++;
   LO.list.push({name:'Loadout '+k,items:[],titles:[],runes:[]});pickLo(LO.list.length-1)};
 $('out').addEventListener('click',e=>{if(!e.target.closest('#lo-equip')||!last)return;const lo=LO.list[LO.sel];
-  lo.items=last.set.concat(last.wch?[last.wch]:[]).map(c=>{const r=trOf(c);return{n:c.n,t:r.t,rf:r.rf}});lo.titles=last.tis.map(c=>c.i);lo.runes=last.rus.map(c=>c.id);saveLo();clearTimeout(tm);run(built)});
+  lo.items=last.set.concat(last.wch?[last.wch]:[]).map(c=>{const r=trOf(c);return{n:c.n,t:r.t,rf:r.rf}});lo.titles=last.tis.map(c=>c.i);lo.runes=last.rus.map(c=>c.id);saveLo();clearTimeout(tm);run(built?"restore":!1)});
 /* Skill Tree page: a slider for every stat that has levels, a switch for every single node. Built once, then updated in place so dragging a slider is not interrupted */
 const skBuilt={};
 const skRoman=n=>['','I','II','III'][n]||'';
@@ -712,9 +781,9 @@ $('set-btn').onclick=()=>setDlg.showModal();
 /* the Settings checkboxes and the goal / lantern / weapon drop-downs as one object: saved on every change, and part of Export */
 const SET_KEY='ouwland-settings';
 function curSettings(){const s={};
-  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);return s}
+  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);s.more=getMore();return s}
 const saveSet=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(curSettings()))}catch(e){}};
-setDlg.addEventListener('change',saveSet);$('rules').addEventListener('change',saveSet);$('goal').addEventListener('change',saveSet);
+setDlg.addEventListener('change',saveSet);$('rules').addEventListener('change',saveSet);$('f-more').addEventListener('change',saveSet);$('f-more').addEventListener('input',saveSet);/* typing counts too, so a refresh before leaving the field keeps it */
 function exportData(){
   const settings=curSettings();
   const data={app:'Slayers 2 Loadout Optimizer',exported:new Date().toISOString(),
@@ -757,12 +826,12 @@ syncOwn();syncEx();ruPage();renderLoBar();route();
 try{const s=JSON.parse(sessionStorage.getItem(IMP_KEY)||localStorage.getItem(SET_KEY));sessionStorage.removeItem(IMP_KEY);
   if(s&&typeof s==='object'){
     ['owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
-    if(typeof s.goal==='string'&&[...$('goal').options].some(o=>o.value===s.goal))$('goal').value=s.goal;
+    if(okGoal(s.goal))setGoalV('goal',s.goal);
+    if(s.more)setMore(s.more);
     run();/* fills the lantern and weapon lists */
     ['lantern','wsel'].forEach(i=>{if(typeof s[i]==='string'&&[...$(i).options].some(o=>o.value===s[i]))$(i).value=s[i]});
     run();saveSet()}}catch(e){}
 /* show the last suggested build again (no search); a first visit keeps the skeleton until Generate build is pressed */
-try{const LB=lastLoad();if(LB&&[...$('goal').options].some(o=>o.value===LB.goal)){
-  $('goal').value=LB.goal;if(LB.dlo)$('dlo').value=LB.dlo;if(LB.dhi)$('dhi').value=LB.dhi;
-  if(Array.isArray(LB.w))ST.forEach((k,d)=>{const e=document.querySelector(`[data-w="${k}"]`);if(e&&LB.w[d]!==undefined)e.value=LB.w[d]});
+try{const LB=lastLoad();if(LB&&okGoal(LB.goal)){
+  setGoalV('goal',LB.goal);if(LB.dlo)$('dlo').value=LB.dlo;if(LB.dhi)$('dhi').value=LB.dhi;
   run('restore');built=!!last;saveSet()}}catch(e){}

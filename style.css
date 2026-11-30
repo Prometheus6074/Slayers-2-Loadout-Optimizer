@@ -28,6 +28,7 @@ input[type=checkbox]:checked{--knob:var(--accink);background-color:var(--acc);ba
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}
 .hide{display:none!important}
+.fl{display:grid;grid-template-columns:1fr 90px 1ch auto;gap:6px;align-items:center}
 .wts{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:260px;overflow:auto}
 .hint{font-size:12px;color:var(--mute);margin:0}
 .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:12px}
@@ -180,8 +181,8 @@ input[type=radio]:checked{border-color:var(--acc);background:radial-gradient(cir
 .ctl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;color:var(--mute);background:var(--soft);border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .icon-btn:hover{color:var(--ink);border-color:var(--acc)}
-dialog#settings,dialog#rune-dlg,dialog#stat-dlg{width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.45);overflow:auto}
-dialog#settings::backdrop,dialog#rune-dlg::backdrop,dialog#stat-dlg::backdrop{background:rgba(8,9,16,.6)}
+dialog#settings,dialog#rune-dlg,dialog#stat-dlg,dialog#goal2-dlg,dialog#min-dlg{width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.45);overflow:auto}
+dialog#settings::backdrop,dialog#rune-dlg::backdrop,dialog#stat-dlg::backdrop,dialog#goal2-dlg::backdrop,dialog#min-dlg::backdrop{background:rgba(8,9,16,.6)}
 .dlg{display:grid;gap:16px;padding:18px}
 .dlg-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .dlg-head h2{font-size:20px}
@@ -313,3 +314,29 @@ dialog#rune-dlg{width:min(500px,calc(100vw - 24px))}
 .sd-eq{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-top:6px;border-top:1px solid var(--line);font-size:14px;color:var(--mute)}
 .sd-eq b{color:var(--ink);font-size:15px}
 .sd-note{margin:0;font-size:12px;color:var(--mute)}
+
+/* Secondary maximization: the button and the picker */
+.sec-b{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;text-align:left}
+dialog#goal2-dlg{width:min(560px,calc(100vw - 24px))}
+.g2-l{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:min(60vh,520px);overflow:auto;padding-right:4px}
+.g2-h{grid-column:1/-1;margin-top:8px;font-size:13px;color:var(--mute)}
+.g2-o{display:flex;align-items:center;justify-content:flex-start;gap:10px;text-align:left}
+.g2-o.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--panel))}
+/* the Any stat heading of the Maximize list: the list is native, so give it the same plain look as its options */
+optgroup{background:var(--panel);color:var(--mute);font:600 13px var(--sans)}
+
+dialog#min-dlg{width:min(760px,calc(100vw - 24px))}
+#floors{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+#floors:empty{display:none}
+.fl-b{min-width:0}.fl-b span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:560px){#floors{grid-template-columns:1fr}}
+.res-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 4px}
+#o-res .res-h .sub{margin:0}
+
+/* scrollbars: one thin rounded style for every scrolling area (Chrome/Safari/Edge use the pseudo-elements, Firefox the standard properties; Chrome would ignore the pseudo-elements if scrollbar-color were set for it too) */
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}
+*::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mute) 45%,transparent);border:3px solid transparent;background-clip:padding-box;border-radius:99px}
+*::-webkit-scrollbar-thumb:hover{background:var(--acc);background-clip:padding-box}
+@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 45%,transparent) transparent}}
+.fl-v[aria-invalid="true"]{outline:2px solid var(--bad);outline-offset:-1px}

@@ -122,7 +122,7 @@ let LO={sel:0,list:[{name:'Loadout 1',items:DATA.cur.map(c=>({n:c.n,t:c.t,rf:c.r
 try{const sv=JSON.parse(localStorage.getItem(LO_KEY));
   if(sv&&Array.isArray(sv.list)&&sv.list.length>=2){
     LO={sel:Math.min(Math.max(+sv.sel||0,0),sv.list.length-1),list:sv.list.map(l=>({name:String(l.name||'').slice(0,24),
-      items:(l.items||[]).filter(c=>byName[c.n]).map(c=>({n:c.n,t:+c.t||1,rf:+c.rf||0})),titles:(l.titles||[]).filter(i=>tById[i]),runes:(Array.isArray(l.runes)?l.runes:[]).map(String).filter(ruById)}))}}}catch(e){}
+      items:(l.items||[]).filter(c=>byName[c.n]).map(c=>({n:c.n,t:+c.t||1,rf:+c.rf||0})),titles:(l.titles||[]).filter(i=>tById[i]),runes:(Array.isArray(l.runes)?l.runes:[]).map(String).filter(ruById),set:l.set&&typeof l.set==='object'?l.set:undefined}))}}}catch(e){}
 const saveLo=()=>{try{localStorage.setItem(LO_KEY,JSON.stringify(LO))}catch(e){}};
 const loName=i=>LO.list[i].name.trim()||'Loadout '+(i+1);
 /* skill tree (tab "Skill Tree"): the level of every node, starting empty. A node only counts while what it hangs off is unlocked */
@@ -589,13 +589,13 @@ function syncLoBar(){
   $('lo-cur').textContent=loName(LO.sel);
   const b=$('lo-equip');if(!b)return;/* the button is drawn with the results */
   b.disabled=!last;b.textContent='Equip to '+loName(LO.sel);b.title='Equip suggested set to '+loName(LO.sel)}
-function pickLo(i){$('lo-menu').open=false;LO.sel=i;saveLo();renderLoBar();clearTimeout(tm);run(built?"restore":!1)}
+function pickLo(i){$('lo-menu').open=false;saveSet();LO.sel=i;useLoSet();renderLoBar();clearTimeout(tm);run(built?"restore":!1)}
 $('lo-tabs').addEventListener('click',e=>{
   const x=e.target.closest('[data-lo-del]'),b=e.target.closest('[data-lo]'),r=e.target.closest('[data-lo-ren]');
   if(r){renaming=+r.dataset.loRen;renderLoBar();return}
   if(x){renaming=-1;if(LO.list.length<=2)return;const i=+x.dataset.loDel;
     if(!confirm('Delete "'+loName(i)+'"?'))return;
-    LO.list.splice(i,1);if(i<LO.sel)LO.sel--;LO.sel=Math.min(LO.sel,LO.list.length-1);saveLo();renderLoBar();clearTimeout(tm);run(built?"restore":!1)}
+    LO.list.splice(i,1);if(i<LO.sel)LO.sel--;LO.sel=Math.min(LO.sel,LO.list.length-1);useLoSet();renderLoBar();clearTimeout(tm);run(built?"restore":!1)}
   else if(b)pickLo(+b.dataset.lo)});
 document.addEventListener('click',e=>{if(!e.composedPath().includes($('lo-menu')))$('lo-menu').open=false});
 $('lo-add').onclick=()=>{let k=LO.list.length+1;while(LO.list.some(l=>l.name.trim()==='Loadout '+k))k++;
@@ -781,8 +781,19 @@ $('set-btn').onclick=()=>setDlg.showModal();
 /* the Settings checkboxes and the goal / lantern / weapon drop-downs as one object: saved on every change, and part of Export */
 const SET_KEY='ouwland-settings';
 function curSettings(){const s={};
-  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);s.more=getMore();return s}
-const saveSet=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(curSettings()))}catch(e){}};
+  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);s.more=getMore();s.g2on=$('g2-on').checked;return s}
+const saveSet=()=>{try{const s=curSettings(),l=LO.list[LO.sel];if(l){l.set=s;saveLo()}localStorage.setItem(SET_KEY,JSON.stringify(s))}catch(e){}};
+/* put a settings snapshot on screen (the rule switches, goal, secondary goal with its minimums); the lantern and weapon lists only exist after a run, so run twice */
+function applySet(s){
+  ['owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
+  if(typeof s['runes-on']==='boolean'){$('runes-on').checked=RU_ON=s['runes-on'];ruSave()}
+  if(okGoal(s.goal))setGoalV('goal',s.goal);
+  if(s.more){setMore(s.more);$('g2-on').checked=!!s.g2on||!!s.more.goal2;$('g2-wrap').hidden=!$('g2-on').checked}
+  run();/* fills the lantern and weapon lists */
+  ['lantern','wsel'].forEach(i=>{if(typeof s[i]==='string'&&[...$(i).options].some(o=>o.value===s[i]))$(i).value=s[i]});
+  run()}
+/* each loadout remembers its own settings; one that has none yet starts from what is on screen */
+const useLoSet=()=>{const s=LO.list[LO.sel].set;if(s)applySet(s);saveSet()};
 setDlg.addEventListener('change',saveSet);$('rules').addEventListener('change',saveSet);$('f-more').addEventListener('change',saveSet);$('f-more').addEventListener('input',saveSet);/* typing counts too, so a refresh before leaving the field keeps it */
 function exportData(){
   const settings=curSettings();
@@ -824,14 +835,8 @@ setDlg.addEventListener('click',e=>{if(e.target===setDlg||e.target.closest('[dat
 syncOwn();syncEx();ruPage();renderLoBar();route();
 /* put back the settings saved on the last visit, or the ones an import passed over for this start; the lantern and weapon lists only exist after a run */
 try{const s=JSON.parse(sessionStorage.getItem(IMP_KEY)||localStorage.getItem(SET_KEY));sessionStorage.removeItem(IMP_KEY);
-  if(s&&typeof s==='object'){
-    ['owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
-    if(okGoal(s.goal))setGoalV('goal',s.goal);
-    if(s.more)setMore(s.more);
-    run();/* fills the lantern and weapon lists */
-    ['lantern','wsel'].forEach(i=>{if(typeof s[i]==='string'&&[...$(i).options].some(o=>o.value===s[i]))$(i).value=s[i]});
-    run();saveSet()}}catch(e){}
+  if(s&&typeof s==='object'){applySet(s);saveSet()}}catch(e){}
 /* show the last suggested build again (no search); a first visit keeps the skeleton until Generate build is pressed */
 try{const LB=lastLoad();if(LB&&okGoal(LB.goal)){
-  setGoalV('goal',LB.goal);if(LB.dlo)$('dlo').value=LB.dlo;if(LB.dhi)$('dhi').value=LB.dhi;
+  if(LB.dlo)$('dlo').value=LB.dlo;if(LB.dhi)$('dhi').value=LB.dhi;
   run('restore');built=!!last;saveSet()}}catch(e){}

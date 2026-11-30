@@ -832,6 +832,49 @@ function importData(txt){
 $('import-json').addEventListener('click',()=>$('import-file').click());
 $('import-file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const r=new FileReader();r.onload=()=>importData(String(r.result));r.onerror=()=>alert('Could not read that file.');r.readAsText(f)});
+/* Profiles: the live data stays in the normal keys; every other profile is parked here as raw strings. Switching swaps the keys and reloads, so nothing else in the app needs to know.
+   shortcut: parked profiles share one localStorage entry (~5 MB for all), move to one key per profile if that fills up. Export / Import act on the active profile only. */
+const PF_KEY='ouwland-profiles',PF_DATA=[OWN_KEY,EX_KEY,TR_KEY,TOWN_KEY,RU_KEY,RU_OLD,LO_KEY,SK_KEY,PR_KEY,MS_KEY,RACE_KEY,CL_KEY,LAST_KEY,SET_KEY];
+let PF={cur:'Default',list:['Default'],data:{}};
+try{const sv=JSON.parse(localStorage.getItem(PF_KEY));if(sv&&Array.isArray(sv.list)&&sv.list.includes(sv.cur)&&sv.data&&typeof sv.data==='object')PF=sv}catch(e){}
+function pfGo(name,drop,add){
+  try{saveSet();
+    const data={...PF.data},list=PF.list.filter(n=>!(drop&&n===PF.cur));
+    if(drop)delete data[PF.cur];else{const s={};PF_DATA.forEach(k=>{const v=localStorage.getItem(k);if(v!=null)s[k]=v});data[PF.cur]=s}
+    if(add)list.push(name);
+    const nf={cur:name,list,data};
+    localStorage.setItem(PF_KEY,JSON.stringify(nf));/* written first: if this throws, the live keys are untouched */
+    PF_DATA.forEach(k=>localStorage.removeItem(k));
+    const nx=data[name]||{};for(const k in nx)localStorage.setItem(k,nx[k]);/* a new profile has nothing, so it starts like a first visit */
+    delete data[name];localStorage.setItem(PF_KEY,JSON.stringify(nf))}
+  catch(e){return alert('Could not switch profile: browser storage is full or blocked.')}
+  try{sessionStorage.removeItem(IMP_KEY)}catch(e){}
+  location.reload()}
+const pfMenu=$('pf-menu'),pfList=$('pf-list');let pfRen=null;/* pfRen: the profile whose name is being edited */
+const pfSave=()=>{try{localStorage.setItem(PF_KEY,JSON.stringify(PF))}catch(e){alert('Could not save the profiles: browser storage is full or blocked.')}};
+function pfRender(){
+  $('pf-cur').textContent=PF.cur;$('pf-sum').title='Profile: '+PF.cur;
+  pfList.innerHTML=PF.list.map(n=>`<div class="lo-tab${n===PF.cur?' on':''}">${n===pfRen
+    ?`<input type="text" class="lo-edit" data-pf-edit="${attr(n)}" maxlength="24" autocomplete="off" value="${attr(n)}" aria-label="Rename ${attr(n)}">`
+    :`<button type="button" class="lo-pick" data-pf="${attr(n)}" aria-pressed="${n===PF.cur}">${esc(n)}</button><span class="lo-opts"><button type="button" class="btn lo-ren" data-pf-ren="${attr(n)}">Rename</button>${PF.list.length>1?`<button type="button" class="lo-x" data-pf-del="${attr(n)}" aria-label="Delete ${attr(n)}">×</button>`:''}</span>`}</div>`).join('');
+  const ed=pfList.querySelector('[data-pf-edit]');if(ed){ed.focus();ed.select()}}
+function pfEnd(old,val){/* an empty, unchanged or already used name keeps the old one: names are the storage keys */
+  if(pfRen!==old)return;pfRen=null;const n=(val||'').trim().slice(0,24);
+  if(n&&n!==old&&!PF.list.includes(n)){PF.list=PF.list.map(x=>x===old?n:x);if(PF.data[old]){PF.data[n]=PF.data[old];delete PF.data[old]}if(PF.cur===old)PF.cur=n;pfSave()}
+  pfRender()}
+function pfDelete(n){
+  if(PF.list.length<2||!confirm('Delete profile "'+n+'" and everything saved in it?'))return;
+  if(n===PF.cur)return pfGo(PF.list.find(x=>x!==n),true);
+  PF.list=PF.list.filter(x=>x!==n);delete PF.data[n];pfSave();pfRender()}
+pfList.addEventListener('click',e=>{const r=e.target.closest('[data-pf-ren]'),x=e.target.closest('[data-pf-del]'),b=e.target.closest('[data-pf]');
+  if(r){pfRen=r.dataset.pfRen;pfRender()}else if(x)pfDelete(x.dataset.pfDel);
+  else if(b){pfMenu.open=false;if(b.dataset.pf!==PF.cur)pfGo(b.dataset.pf)}});
+pfList.addEventListener('keydown',e=>{const t=e.target.closest('[data-pf-edit]');if(!t)return;
+  if(e.key==='Enter')pfEnd(t.dataset.pfEdit,t.value);else if(e.key==='Escape')pfEnd(t.dataset.pfEdit,null)});
+pfList.addEventListener('focusout',e=>{const t=e.target.closest&&e.target.closest('[data-pf-edit]');if(t)pfEnd(t.dataset.pfEdit,t.value)});
+document.addEventListener('click',e=>{if(!e.composedPath().includes(pfMenu))pfMenu.open=false});
+$('pf-add').onclick=()=>{let k=PF.list.length+1;while(PF.list.includes('Profile '+k))k++;pfGo('Profile '+k,false,true)};
+pfRender();
 setDlg.addEventListener('click',e=>{if(e.target===setDlg||e.target.closest('[data-dlg-close]'))setDlg.close()});
 syncOwn();syncEx();ruPage();renderLoBar();route();
 /* put back the settings saved on the last visit, or the ones an import passed over for this start; the lantern and weapon lists only exist after a run */

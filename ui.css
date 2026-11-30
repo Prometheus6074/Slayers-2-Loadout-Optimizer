@@ -208,3 +208,5 @@ option{background:var(--panel);color:var(--ink)}
 #o-body:not(.has-res) #o-res.sk-on{display:block}
 @keyframes sk-pulse{50%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.sk-on .sk-x{animation:none}}
+
+.pf-menu{margin-left:auto}

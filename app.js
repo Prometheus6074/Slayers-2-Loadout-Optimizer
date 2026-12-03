@@ -192,6 +192,8 @@ function params(){const a=skBase();return{hs:hitSizes(),base:a.base,cc:a.cc,cb:a
   fd:skVecs().fd,...moreParams()}}
 /* the stats the Stat totals panel shows as final values (base and multipliers included); any other stat is its plain total plus the tree stats kept in the base fields */
 const FINM={'Max Health':M=>M.hp,'Max Stamina':M=>M.sta,'Block Points':M=>M.bp,'Crit Chance':M=>M.cp,'Crit Damage Factor':M=>M.m-1-CRITBASE};
+/* the game's Stats panel floors Max Health and Max Stamina and rounds Block Points (min 1); only the display does this, the search keeps the exact values */
+const GRND={'Max Health':x=>Math.floor(x+1e-9),'Max Stamina':x=>Math.floor(x+1e-9),'Block Points':x=>Math.max(Math.round(x),1)};
 function scorer(p,goal=p.goal){if(!goal.startsWith('s:'))return T=>metrics(T,p)[goal];
   const k=goal.slice(2),d=I[k];return FINM[k]?T=>FINM[k](metrics(T,p)):T=>T[d]+p.fd[d]}
 /* ---------- Generate build: live percentage, spinner and a green tick when done ----------
@@ -437,7 +439,7 @@ async function runCore(force){/* without force only the setting lists are refres
   const mT=metrics(T,p),mC=metrics(TC,p);
   /* Stat totals show what the game shows. Max Health, Max Stamina, Block Points, Crit Chance and Crit Damage Factor are the final values (base and multipliers included, as in metrics());
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
-  const FIN=M=>{const o={};for(const k in FINM)o[k]=FINM[k](M);return o},
+  const FIN=M=>{const o={};for(const k in FINM)o[k]=GRND[k]?GRND[k](FINM[k](M)):FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
     fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
@@ -766,6 +768,7 @@ function sdHtml(k){
     if(fr.length)mul=`<section><h3 class="sd-sec">Then multiplied</h3>${sdList(ch.fac,fr)}
       <div class="sd-eq"><span class="num">${n2(added,2)} x ${n2(mult,4)}</span><b class="num">${n2(final,2)}</b></div></section>`}
   if(ch&&ch.cap&&added>ch.cap){final=ch.cap;note='Capped at '+sdNum(k,ch.cap)+'.'}
+  if(GRND[k])final=GRND[k](final);
   const hint='';
   return`<div class="sd-head"><span class="sd-ic">${ic}</span><div class="sd-ttl"><h2 id="sd-title">${esc(k)}</h2><span class="sd-tot num">${sdNum(k,final)} total</span></div>
     <button type="button" class="icon-btn" data-sd-x aria-label="Close" title="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>

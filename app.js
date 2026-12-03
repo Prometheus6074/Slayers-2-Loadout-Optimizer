@@ -177,18 +177,16 @@ const FISH_CATS=[/* [bait-table weight, Wen when sold (price x .44), reel second
   [3.88,0,1/(.15*.6),1]];/* Items: gear and materials, not sellable fish */
 const FISH_LUCK0=.9,FISH_BITE0=4,FISH_GAP=3;/* rod + bait luck; rod + bait bite multiplier; seconds to collect and recast (the game's auto-recast delay) */
 function metrics(T,p){
-  /* the game rounds every stat total to 3 decimals (half up) before it uses it: an Additional Damage Factor of 0.6875 is 0.688 in game, which is +0.03 on an M1 and +0.07 on a crit */
-  const r3=x=>Math.round(x*1000+1e-6)/1000,g=n=>T[I[n]];
-  const ad=r3(p.base+g('Additional Damage')),adf=r3(g('Additional Damage Factor')),dr0=r3(g('Damage Reduction'));
-  const hit=(M1BASE*(p.mm||1)+ad)*(1+adf)*M1K;
-  const cp=Math.min(1,Math.max(0,r3(p.cc+g('Crit Chance')))),m=1+CRITBASE+r3(p.cb+g('Crit Damage Factor'));
-  const hp=r3(p.hp+g('Max Health'))*(1+r3(g('Max Health Factor')));
-  const r=r3(g('Damage Reduction Factor')),eff=r<=.4?r:.4+.2*(1-Math.exp(-(r-.4)/.2));
-  let s=r3(g('Movement Speed Factor'));if(s>.25)s=.25+(s-.25)*.4;
+  const g=n=>T[I[n]];
+  const hit=(M1BASE*(p.mm||1)+p.base+g('Additional Damage'))*(1+g('Additional Damage Factor'))*M1K;
+  const cp=Math.min(1,Math.max(0,p.cc+g('Crit Chance'))),m=1+CRITBASE+p.cb+g('Crit Damage Factor');
+  const hp=(p.hp+g('Max Health'))*(1+g('Max Health Factor'));
+  const r=g('Damage Reduction Factor'),eff=r<=.4?r:.4+.2*(1-Math.exp(-(r-.4)/.2));
+  let s=g('Movement Speed Factor');if(s>.25)s=.25+(s-.25)*.4;
   const L=FISH_LUCK0+g('Fishing Luck Factor'),W=FISH_CATS.map(c=>c[0]*(c[3]?1+L:1)),WS=W.reduce((a,b)=>a+b),
     avg=i=>W.reduce((a,w,k)=>a+w*FISH_CATS[k][i],0)/WS,
     fish=60*avg(1)/(6.5/(FISH_BITE0*(1+g('Bite Speed Factor')))+FISH_GAP+avg(2));
-  return{fish,hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-dr0)*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:1-Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-dr0)*(1-eff)/h),0)/p.hs.length),cp,m}}
+  return{fish,hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:1-Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)/h),0)/p.hs.length),cp,m}}
 function hitSizes(){const lo=5,hi=500,n=9;return Array.from({length:n},(_,i)=>lo*Math.pow(hi/lo,i/(n-1)))}
 function params(){const a=skBase();return{hs:hitSizes(),base:a.base,cc:a.cc,cb:a.cb,hp:a.hp,sta:TREE.base.sta,bp:TREE.base.block,goal:$('goal').value,
   fd:skVecs().fd,...moreParams()}}
@@ -296,7 +294,6 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ,ok){
   while(!it.next().done)await genYield(tok);
   GEN.set(1);
   return{set:bs,cut}}
-const r3g=x=>Math.round(x*1000+1e-6)/1000;/* the game shows every stat total rounded to 3 decimals, half up (0.6875 is 1.688x) */
 const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(PCT(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
 /* order of the Stat totals list, the same as the game's stat screen read left to right, top to bottom; stats not listed follow in their usual order and Sun Immunity is last */
 const SORD=['Max Health','Damage Reduction','Damage Reduction Factor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
@@ -444,7 +441,7 @@ async function runCore(force){/* without force only the setting lists are refres
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
   const FIN=M=>{const o={};for(const k in FINM)o[k]=GRND[k]?GRND[k](FINM[k](M)):FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
-    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,r3g(A[d])),
+    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
       const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};

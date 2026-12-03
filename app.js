@@ -296,6 +296,7 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ,ok){
   while(!it.next().done)await genYield(tok);
   GEN.set(1);
   return{set:bs,cut}}
+const r3g=x=>Math.round(x*1000+1e-6)/1000;/* the game shows every stat total rounded to 3 decimals, half up (0.6875 is 1.688x) */
 const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(PCT(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
 /* order of the Stat totals list, the same as the game's stat screen read left to right, top to bottom; stats not listed follow in their usual order and Sun Immunity is last */
 const SORD=['Max Health','Damage Reduction','Damage Reduction Factor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
@@ -443,7 +444,7 @@ async function runCore(force){/* without force only the setting lists are refres
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
   const FIN=M=>{const o={};for(const k in FINM)o[k]=GRND[k]?GRND[k](FINM[k](M)):FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
-    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,A[d]),
+    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,r3g(A[d])),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
       const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};

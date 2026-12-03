@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://prometheus6074.github.io/Slayers-2-Loadout-Optimizer/sitemap.xml

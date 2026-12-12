@@ -137,10 +137,11 @@ function skFix(){for(let ch=true;ch;){ch=false;TB.forEach(b=>{if(SK[b.id]>0&&!sk
 skFix();
 function skStats(){const o={};TB.forEach(b=>{for(let i=0;i<SK[b.id];i++){const s=b.st[i].s;for(const k in s)o[k]=(o[k]||0)+s[k]}});for(const k in o)o[k]=R6(o[k]);return o}
 /* Conditional skills: tree.js gives them no stats (the effect is only in the description), so what they add while their condition holds is listed here, where regenerating tree.js keeps it.
-   A skill that is On counts as if its condition were met (turn it Off to leave it out): full Onslaught string, Sunder target exposed, Overwhelm vs a bigger target, Last Stand under 30% health, Keen Focus streak, Answer the Blow after a block.
+   With Settings > Conditional Calculation on, a skill that is On counts as if its condition were met (turn the skill Off to leave just it out): full Onslaught string, Sunder target exposed, Overwhelm vs a bigger target, Last Stand under 30% health, Keen Focus streak, Answer the Blow after a block.
    shortcut: the damage ones are added into Additional Damage Factor; the game may multiply them separately, so check against an in-game reading. Not modelled: skills that only change cooldowns, stamina cost, healing or damage taken. */
 const COND={'Stats Keen Focus':{'Crit Chance':.04},'Stats Onslaught':{'Additional Damage Factor':.15},'Stats Sunder':{'Additional Damage Factor':.08},'Stats Overwhelm':{'Additional Damage Factor':.12},'Stats Last Stand':{'Additional Damage Factor':.1},'Stats Answer the Blow':{'Attack Speed Factor':.15}};
-function condStats(){const o={};for(const id in COND)if(SK[id]>0)for(const k in COND[id])o[k]=R6((o[k]||0)+COND[id][k]);return o}
+const condOn=()=>$('cond-on').checked;
+function condStats(){const o={};if(!condOn())return o;for(const id in COND)if(SK[id]>0)for(const k in COND[id])o[k]=R6((o[k]||0)+COND[id][k]);return o}
 /* Progress (Slayer / Demon) and weapon mastery, both set on the Skill Tree page and starting at level 1 and 0. Progress stats add up through the level you are on;
    a Slayer gets the Slayer side, a Demon the Demon side, a Hybrid both (PlayerProgression.SidesFor). */
 const PR_KEY='ouwland-progress',MS_KEY='ouwland-mastery',PR_MAX=PROG.levels.length;
@@ -650,7 +651,7 @@ function skBuild(){
 function skRefresh(){
   TB.forEach(b=>{const c=skBuilt[b.id],lv=SK[b.id],ok=skOk(b),n=b.st.length,tog=n===1&&!b.asc,inp=c.querySelector('[data-sk]');
     c.classList.toggle('on',lv>0);c.classList.toggle('lock',!ok);inp.disabled=!ok;
-    if(tog){inp.checked=lv>0;c.querySelector('[data-t]').textContent=b.n;c.querySelector('[data-sub]').textContent=b.d+(COND[b.id]?' Counts as '+Object.keys(COND[b.id]).map(k=>fmt(k,COND[b.id][k])+' '+k.replace(/ Factor$/,'')).join(', ')+' in your stat totals while On.':'');c.querySelector('[data-sw]').textContent=lv>0?'On':'Off';c.querySelector('[data-lv]').textContent=''}
+    if(tog){inp.checked=lv>0;c.querySelector('[data-t]').textContent=b.n;c.querySelector('[data-sub]').textContent=b.d+(COND[b.id]?(condOn()?' Counts as '+Object.keys(COND[b.id]).map(k=>fmt(k,COND[b.id][k])+' '+k.replace(/ Factor$/,'')).join(', ')+' in your stat totals while On.':' Not counted: Conditional Calculation is off in Settings.'):'');c.querySelector('[data-sw]').textContent=lv>0?'On':'Off';c.querySelector('[data-lv]').textContent=''}
     else{if(+inp.value!==lv)inp.value=lv;c.querySelector('[data-lv]').textContent='Lv '+lv+' / '+n;
       if(b.asc){c.querySelector('[data-t]').textContent=b.n+(lv?' '+skRoman(lv):'');c.querySelector('[data-sub]').textContent=b.d[Math.max(lv,1)-1]+' You can follow only one Ascension.'}
       else{c.querySelector('[data-t]').textContent=skAmt(b,skLvl(b,lv))+' '+b.t;c.querySelector('[data-sub]').textContent=b.n}}
@@ -791,11 +792,11 @@ $('set-btn').onclick=()=>setDlg.showModal();
 /* the Settings checkboxes and the goal / lantern / weapon drop-downs as one object: saved on every change, and part of Export */
 const SET_KEY='ouwland-settings';
 function curSettings(){const s={};
-  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);s.more=getMore();s.g2on=$('g2-on').checked;return s}
+  ['owned','runes-on','tit','town','lant','lcalc','wpn','wcalc','cond-on'].forEach(i=>s[i]=$(i).checked);['goal','lantern','wsel'].forEach(i=>s[i]=$(i).value);s.more=getMore();s.g2on=$('g2-on').checked;return s}
 const saveSet=()=>{try{const s=curSettings(),l=LO.list[LO.sel];if(l){l.set=s;saveLo()}localStorage.setItem(SET_KEY,JSON.stringify(s))}catch(e){}};
 /* put a settings snapshot on screen (the rule switches, goal, secondary goal with its minimums); the lantern and weapon lists only exist after a run, so run twice */
 function applySet(s){
-  ['owned','tit','town','lant','lcalc','wpn','wcalc'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});
+  ['owned','tit','town','lant','lcalc','wpn','wcalc','cond-on'].forEach(i=>{if(typeof s[i]==='boolean')$(i).checked=s[i]});if($('pr-panel'))skRefresh();/* the skill cards say whether they count */
   if(typeof s['runes-on']==='boolean'){$('runes-on').checked=RU_ON=s['runes-on'];ruSave()}
   if(okGoal(s.goal))setGoalV('goal',s.goal);
   if(s.more){setMore(s.more);$('g2-on').checked=!!s.g2on||!!s.more.goal2;$('g2-wrap').hidden=!$('g2-on').checked}
@@ -804,7 +805,7 @@ function applySet(s){
   run()}
 /* each loadout remembers its own settings; one that has none yet starts from what is on screen */
 const useLoSet=()=>{const s=LO.list[LO.sel].set;if(s)applySet(s);saveSet()};
-setDlg.addEventListener('change',saveSet);$('rules').addEventListener('change',saveSet);$('f-more').addEventListener('change',saveSet);$('f-more').addEventListener('input',saveSet);/* typing counts too, so a refresh before leaving the field keeps it */
+$('cond-on').addEventListener('change',()=>{if($('pr-panel'))skRefresh();if(last)run('restore')});/* same build, new totals; no new search */setDlg.addEventListener('change',saveSet);$('rules').addEventListener('change',saveSet);$('f-more').addEventListener('change',saveSet);$('f-more').addEventListener('input',saveSet);/* typing counts too, so a refresh before leaving the field keeps it */
 function exportData(){
   const settings=curSettings();
   const data={app:'Slayers 2 Loadout Optimizer',exported:new Date().toISOString(),

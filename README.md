@@ -50,6 +50,7 @@ The calculations follow the game's data, and the main formulas are written down 
 - **Weapon mastery multiplier** = 1 + level × 1.35 / 150, with levels up to 400.
 - **Damage Reduction Factor** has a soft knee at 0.4 and levels off toward 0.6. **Movement Speed Factor** above 0.25 counts at 40%.
 - **Tier and refine**: tiers 1 to 3 multiply an item's stats by 1, 1.15 and 1.3. Refine levels +0 to +10 apply a per-stat multiplier on refinable items.
+- **Conditional skills** (Keen Focus, Onslaught, Sunder, Overwhelm, Last Stand, Answer the Blow): the game gives these no stat numbers, so `COND` in `app.js` lists what each adds while its condition holds. A skill that is On on the Skill Tree page counts as if its condition were met, and shows as its own "Conditional skills" row when you click a stat. Turn it Off to leave it out. The damage ones are added into Additional Damage Factor, which is an assumption; the game may multiply them separately.
 - **Display rounding**: the Stat totals panel floors Max Health and Max Stamina and rounds Block Points to match the game's panel. The optimizer search itself keeps the exact values.
 
 Small differences from the game, usually under 0.1 on a damage number, can come from rounding or from rune values typed with fewer decimals than the game stores.

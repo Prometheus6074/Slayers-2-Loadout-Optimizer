@@ -136,6 +136,11 @@ const skOk=b=>skNeeds(b).every(q=>SK[q.id]>=q.at);
 function skFix(){for(let ch=true;ch;){ch=false;TB.forEach(b=>{if(SK[b.id]>0&&!skOk(b)){SK[b.id]=0;ch=true}})}}/* drop nodes that lost what they need; repeats because that can chain */
 skFix();
 function skStats(){const o={};TB.forEach(b=>{for(let i=0;i<SK[b.id];i++){const s=b.st[i].s;for(const k in s)o[k]=(o[k]||0)+s[k]}});for(const k in o)o[k]=R6(o[k]);return o}
+/* Conditional skills: tree.js gives them no stats (the effect is only in the description), so what they add while their condition holds is listed here, where regenerating tree.js keeps it.
+   A skill that is On counts as if its condition were met (turn it Off to leave it out): full Onslaught string, Sunder target exposed, Overwhelm vs a bigger target, Last Stand under 30% health, Keen Focus streak, Answer the Blow after a block.
+   shortcut: the damage ones are added into Additional Damage Factor; the game may multiply them separately, so check against an in-game reading. Not modelled: skills that only change cooldowns, stamina cost, healing or damage taken. */
+const COND={'Stats Keen Focus':{'Crit Chance':.04},'Stats Onslaught':{'Additional Damage Factor':.15},'Stats Sunder':{'Additional Damage Factor':.08},'Stats Overwhelm':{'Additional Damage Factor':.12},'Stats Last Stand':{'Additional Damage Factor':.1},'Stats Answer the Blow':{'Attack Speed Factor':.15}};
+function condStats(){const o={};for(const id in COND)if(SK[id]>0)for(const k in COND[id])o[k]=R6((o[k]||0)+COND[id][k]);return o}
 /* Progress (Slayer / Demon) and weapon mastery, both set on the Skill Tree page and starting at level 1 and 0. Progress stats add up through the level you are on;
    a Slayer gets the Slayer side, a Demon the Demon side, a Hybrid both (PlayerProgression.SidesFor). */
 const PR_KEY='ouwland-progress',MS_KEY='ouwland-mastery',PR_MAX=PROG.levels.length;
@@ -152,7 +157,7 @@ const clSave=()=>{try{localStorage.setItem(CL_KEY,JSON.stringify(CL))}catch(e){}
 const prSave=()=>{try{localStorage.setItem(PR_KEY,JSON.stringify(PR))}catch(e){}},msSave=()=>{try{localStorage.setItem(MS_KEY,JSON.stringify(MS))}catch(e){}};
 function prSide(s){const o={};for(let i=0;i<PR[s];i++){const x=PROG.levels[i][s==='Slayer'?'s':'d'];for(const k in x)o[k]=(o[k]||0)+x[k]}for(const k in o)o[k]=R6(o[k]);return o}
 function prStats(){const o={};prSides().forEach(s=>{const x=prSide(s);for(const k in x)o[k]=(o[k]||0)+x[k]});for(const k in o)o[k]=R6(o[k]);return o}
-function skAll(){const o=skStats(),q=prStats(),c=CL&&clBy[CL]?clBy[CL].s:{};for(const k in q)o[k]=R6((o[k]||0)+q[k]);for(const k in c)o[k]=R6((o[k]||0)+c[k]);return o}/* tree + Progress + Clan */
+function skAll(){const o=skStats();for(const x of[prStats(),CL&&clBy[CL]?clBy[CL].s:{},condStats()])for(const k in x)o[k]=R6((o[k]||0)+x[k]);return o}/* tree + Progress + Clan + conditional skills */
 /* M1 damage = (M1BASE * mastery + Additional Damage) * (1 + Additional Damage Factor) * M1K. Fitted to three in-game readings (124.39, 88.88, 78.39 at sword mastery 400):
    M1BASE is gameSettings.BaseStats.M1Damage; mastery multiplies only that base, not Additional Damage; M1K is an unexplained constant +12% that matched all three readings. */
 const M1BASE=3,M1K=1.12,CRITBASE=0.5;/* CRITBASE is gameSettings.CritDamageBonus: a crit is M1 * (1 + 0.5 + Crit Damage Factor). Matches an in-game crit of 247.78 on a 124.39 hit */
@@ -645,7 +650,7 @@ function skBuild(){
 function skRefresh(){
   TB.forEach(b=>{const c=skBuilt[b.id],lv=SK[b.id],ok=skOk(b),n=b.st.length,tog=n===1&&!b.asc,inp=c.querySelector('[data-sk]');
     c.classList.toggle('on',lv>0);c.classList.toggle('lock',!ok);inp.disabled=!ok;
-    if(tog){inp.checked=lv>0;c.querySelector('[data-t]').textContent=b.n;c.querySelector('[data-sub]').textContent=b.d;c.querySelector('[data-sw]').textContent=lv>0?'On':'Off';c.querySelector('[data-lv]').textContent=''}
+    if(tog){inp.checked=lv>0;c.querySelector('[data-t]').textContent=b.n;c.querySelector('[data-sub]').textContent=b.d+(COND[b.id]?' Counts as '+Object.keys(COND[b.id]).map(k=>fmt(k,COND[b.id][k])+' '+k.replace(/ Factor$/,'')).join(', ')+' in your stat totals while On.':'');c.querySelector('[data-sw]').textContent=lv>0?'On':'Off';c.querySelector('[data-lv]').textContent=''}
     else{if(+inp.value!==lv)inp.value=lv;c.querySelector('[data-lv]').textContent='Lv '+lv+' / '+n;
       if(b.asc){c.querySelector('[data-t]').textContent=b.n+(lv?' '+skRoman(lv):'');c.querySelector('[data-sub]').textContent=b.d[Math.max(lv,1)-1]+' You can follow only one Ascension.'}
       else{c.querySelector('[data-t]').textContent=skAmt(b,skLvl(b,lv))+' '+b.t;c.querySelector('[data-sub]').textContent=b.n}}
@@ -742,6 +747,7 @@ function sdRows(k){
   const add=(l,det,v,sub)=>{if(v)rows.push({l,det:det||'',v,sub:(sub||[]).filter(x=>x.v)})};
   const hasCl=CL&&clBy[CL];
   add('Skill Tree','',skStats()[k]||0);
+  add('Conditional skills','if their conditions are met',condStats()[k]||0);
   add('Clan',hasCl?CL:'',hasCl?(clBy[CL].s[k]||0):0);
   add('Progress','',prStats()[k]||0);
   const gear=B.set.map(c=>({l:c.n,v:c.v[d]}));

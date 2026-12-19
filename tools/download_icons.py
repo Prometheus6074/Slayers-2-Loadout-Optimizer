@@ -121,7 +121,8 @@ def load_const(path, name):
         return None
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    return json.loads(text.split(f"const {name}=", 1)[1].rstrip().rstrip(";"))
+    # raw_decode stops at the end of the value, so other consts after it in the same file (tree.js has several) are fine
+    return json.JSONDecoder().raw_decode(text.split(f"const {name}=", 1)[1].lstrip())[0]
 
 
 def main():

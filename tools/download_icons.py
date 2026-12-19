@@ -135,6 +135,10 @@ def main():
     os.makedirs(ICON_DIR, exist_ok=True)
     todo = [i for i in ids if not os.path.exists(os.path.join(ICON_DIR, f"{i}.webp"))]
     print(f"{len(ids)} icons in data.js (items, stats, runes) + tree.js, {len(todo)} to download")
+    noic = [i["n"] for i in data["items"] if not i.get("ic")]
+    if noic:  # the game itself has Icon = "rbxassetid://" (empty) for these, so there is nothing to download yet
+        print(f"{len(noic)} items have no icon id in data.js, so they show no image: " + ", ".join(noic))
+        print('  Once the game gives them an icon, add "ic":"<asset id>" to the item in data.js (or re-extract it) and rerun.')
     if not todo:
         print("Nothing to do.")
         return 0

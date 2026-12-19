@@ -1,17 +1,19 @@
 /* The game merged Damage Reduction (flat) and Damage Reduction Factor into one stat, Armor = factor * 200 + flat * 8; damage taken is multiplied by 1 - Armor / (Armor + 120).
-   The data files keep the two old stats the way the game stores them, so they are folded here once at load and a data update needs no edit. */
+   Cooldown Reduction Factor is now shown as Haste = factor * 100 (cooldowns take 1 / (1 + factor) of their time).
+   The data files keep the old stats the way the game stores them, so they are folded here once at load and a data update needs no edit. */
 const ARMOR_K=120;
-(()=>{const F='Damage Reduction Factor',L='Damage Reduction',r4=x=>Math.round(x*1e4)/1e4,nm=k=>k===F||k===L?'Armor':k;
+(()=>{const F='Damage Reduction Factor',L='Damage Reduction',C='Cooldown Reduction Factor',r4=x=>Math.round(x*1e4)/1e4,nm=k=>k===F||k===L?'Armor':k;
   const walk=o=>{
-    if(Array.isArray(o)){let hit=false;o.forEach((x,i)=>{if(x===F||x===L){o[i]='Armor';hit=true}else walk(x)});
+    if(Array.isArray(o)){let hit=false;o.forEach((x,i)=>{if(x===F||x===L||x===C){o[i]=x===C?'Haste':'Armor';hit=true}else walk(x)});
       if(hit){const u=[...new Set(o)];o.splice(0,o.length,...u)}}
     else if(o&&typeof o==='object'){
       if(typeof o[F]==='number'||typeof o[L]==='number'){o.Armor=r4((o.Armor||0)+(o[F]||0)*200+(o[L]||0)*8);delete o[F];delete o[L]}
+      if(typeof o[C]==='number'){o.Haste=r4((o.Haste||0)+o[C]*100);delete o[C]}
       for(const k in o)if(k!=='si')walk(o[k])}};
   const R=DATA.runes;/* rune rolls: the factor's range x 200 (the flat roll only exists as Carapace's own line, which Armor now shares with its fixed one) */
   for(const t of[R.tops,R.lows]){if(F in t)t.Armor=r4(t[F]*200);delete t[F];delete t[L]}
   R.pool=[...new Set(R.pool.map(nm))];for(const k in R.kinds){const K=R.kinds[k];K.fixed=nm(K.fixed);if(K.own)K.own=nm(K.own)}
-  const S=DATA.si;S.Armor=S.Armor||S[L]||S[F];delete S[F];delete S[L];/* the plain chestplate is the Armor icon the game shows */
+  const S=DATA.si;S.Armor=S.Armor||S[L]||S[F];S.Haste=S.Haste||S[C];delete S[C];delete S[F];delete S[L];/* the plain chestplate is the Armor icon the game shows */
   delete DATA.runes;[DATA,TREE,PROG,CLANS].forEach(walk);DATA.runes=R})();
 const ST=DATA.stats,D=ST.length,I={};ST.forEach((k,i)=>I[k]=i);
 const BOOL=new Set(['Sun Immunity','Cold Immunity']),HI=ST.map(k=>k==='Illumination');
@@ -461,7 +463,7 @@ async function runCore(force){/* without force only the setting lists are refres
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
   const FIN=M=>{const o={};for(const k in FINM)o[k]=GRND[k]?GRND[k](FINM[k](M)):FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
-    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):k==='Armor'?fmt(k,A[d])+' ('+Math.round(100*Math.max(0,A[d])/(Math.max(0,A[d])+ARMOR_K))+'%)':fmt(k,A[d]),
+    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):k==='Armor'?fmt(k,A[d])+' ('+Math.round(100*Math.max(0,A[d])/(Math.max(0,A[d])+ARMOR_K))+'%)':k==='Haste'?fmt(k,A[d])+' ('+Math.round(100*(1-(A[d]>=0?100/(100+A[d]):1-A[d]/100)))+'%)':fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
       const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};
@@ -506,7 +508,7 @@ const pgSecs=[...document.querySelectorAll('#items-cats .cat')];
 const gfmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen/.test(k))return(Math.round((1+v)*10000)/10000)+'x';
   if(k==='Crit Chance'||k==='Crit Resistance'){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}const x=Math.round(v*100)/100;return(x>0?'+':'')+x};
 /* short stat names, shown on the Suggested build cards only; a stat not listed here falls back to its full name */
-const SHORT={'Max Health':'HP','Block Points':'Block','Block Regen':'Block Regen','Additional Damage':'DMG','Additional Damage Factor':'DMG%','Crit Chance':'Crit Rate','Crit Damage Factor':'Crit DMG','Armor Penetration Factor':'Armor PEN','Breathing Damage Factor':'Breathing DMG%','Max Stamina':'Stamina','Stamina Regen Speed':'Stamina Regen','Movement Speed Factor':'Movement SPD','Run Speed Factor':'Run SPD','Breath Duration Factor':'Lung Capacity','Sun Immunity':'Sun Immune','Max Health Factor':'Health%','Health Regen Speed':'Health Regen','Crit Resistance':'Crit Resist','Illumination':'Illuminate','Fishing Luck Factor':'Fish Luck%','Bite Speed Factor':'Bite SPD%','Cold Immunity':'Cold Immune','Evil Art Damage Factor':'Evil Art DMG%','Attack Speed Factor':'ATK SPD%','Cooldown Reduction Factor':'Cooldown%','Quest Exp Factor':'Quest EXP%'};
+const SHORT={'Max Health':'HP','Block Points':'Block','Block Regen':'Block Regen','Additional Damage':'DMG','Additional Damage Factor':'DMG%','Crit Chance':'Crit Rate','Crit Damage Factor':'Crit DMG','Armor Penetration Factor':'Armor PEN','Breathing Damage Factor':'Breathing DMG%','Max Stamina':'Stamina','Stamina Regen Speed':'Stamina Regen','Movement Speed Factor':'Movement SPD','Run Speed Factor':'Run SPD','Breath Duration Factor':'Lung Capacity','Sun Immunity':'Sun Immune','Max Health Factor':'Health%','Health Regen Speed':'Health Regen','Crit Resistance':'Crit Resist','Illumination':'Illuminate','Fishing Luck Factor':'Fish Luck%','Bite Speed Factor':'Bite SPD%','Cold Immunity':'Cold Immune','Evil Art Damage Factor':'Evil Art DMG%','Attack Speed Factor':'ATK SPD%','Quest Exp Factor':'Quest EXP%'};
 const stRow=(k,v)=>`<li title="${attr(k)}"><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i><span class="fn">(${esc(k)})</span><span class="sn">${esc(SHORT[k]||k)}</span></i></li>`;
 const stList=o=>{const ks=Object.keys(o).filter(k=>o[k]);return ks.length?`<ul class="d-st">${ks.map(k=>stRow(k,o[k])).join('')}</ul>`:'<p class="hint">No stats.</p>'};
 const opts=(a,v)=>a.map(x=>`<option value="${x[0]}"${x[0]===v?' selected':''}>${x[1]}</option>`).join('');

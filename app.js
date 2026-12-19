@@ -1,3 +1,18 @@
+/* The game merged Damage Reduction (flat) and Damage Reduction Factor into one stat, Armor = factor * 200 + flat * 8; damage taken is multiplied by 1 - Armor / (Armor + 120).
+   The data files keep the two old stats the way the game stores them, so they are folded here once at load and a data update needs no edit. */
+const ARMOR_K=120;
+(()=>{const F='Damage Reduction Factor',L='Damage Reduction',r4=x=>Math.round(x*1e4)/1e4,nm=k=>k===F||k===L?'Armor':k;
+  const walk=o=>{
+    if(Array.isArray(o)){let hit=false;o.forEach((x,i)=>{if(x===F||x===L){o[i]='Armor';hit=true}else walk(x)});
+      if(hit){const u=[...new Set(o)];o.splice(0,o.length,...u)}}
+    else if(o&&typeof o==='object'){
+      if(typeof o[F]==='number'||typeof o[L]==='number'){o.Armor=r4((o.Armor||0)+(o[F]||0)*200+(o[L]||0)*8);delete o[F];delete o[L]}
+      for(const k in o)if(k!=='si')walk(o[k])}};
+  const R=DATA.runes;/* rune rolls: the factor's range x 200 (the flat roll only exists as Carapace's own line, which Armor now shares with its fixed one) */
+  for(const t of[R.tops,R.lows]){if(F in t)t.Armor=r4(t[F]*200);delete t[F];delete t[L]}
+  R.pool=[...new Set(R.pool.map(nm))];for(const k in R.kinds){const K=R.kinds[k];K.fixed=nm(K.fixed);if(K.own)K.own=nm(K.own)}
+  const S=DATA.si;S.Armor=S.Armor||S[L]||S[F];delete S[F];delete S[L];/* the plain chestplate is the Armor icon the game shows */
+  delete DATA.runes;[DATA,TREE,PROG,CLANS].forEach(walk);DATA.runes=R})();
 const ST=DATA.stats,D=ST.length,I={};ST.forEach((k,i)=>I[k]=i);
 const BOOL=new Set(['Sun Immunity','Cold Immunity']),HI=ST.map(k=>k==='Illumination');
 const TM=[1,1.15,1.3],RM=[1,1.05,1.1,1.2,1.3,1.4,1.55,1.7,1.9,2,3];
@@ -22,7 +37,7 @@ const PCT=k=>/Factor|Regen|Crit/.test(k)&&!/^Max(?! Health Factor)|Block Points/
 const GST=ST.filter(k=>!BOOL.has(k)&&k!=='Max Health Factor');
 const gUnit=k=>k==='dr'||(k.startsWith('s:')&&PCT(k.slice(2)))?100:1;/* minimums are typed the way the numbers are shown: percent stats as percent */
 /* Both goals: a button that shows the choice and one modal to change it (gT = the one being edited); #goal / #goal2 (hidden) hold the values. Metrics borrow the icon of the stat they follow most */
-const GI={exp:'Additional Damage',hit:'Additional Damage',crit:'Crit Damage Factor',def:'Damage Reduction',dr:'Damage Reduction Factor',fish:'Fishing Luck Factor'};
+const GI={exp:'Additional Damage',hit:'Additional Damage',crit:'Crit Damage Factor',def:'Armor',dr:'Armor',fish:'Fishing Luck Factor'};
 const gLabel=v=>!v?'Nothing':v.startsWith('s:')?v.slice(2):GL.find(g=>g[0]===v)[1];
 const gIcon=v=>{const id=v&&(DATA.si||{})[v.startsWith('s:')?v.slice(2):GI[v]];return`<span class="si">${id?`<img src="icons/${id}.webp" alt="" onerror="this.remove()">`:''}</span>`};
 /* goals that were merged into a stat; saved settings still say the old name */
@@ -104,7 +119,7 @@ function ruNormalize(r){const K=RUD.kinds[r.kind];if(!K.rar.includes(r.rar))r.ra
 const ruName=r=>RUD.rar[r.rar].n+' '+r.kind+' Rune';
 const ruId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ruMake=(o={})=>{const r={id:String(o.id||ruId()),kind:RUD.kinds[o.kind]?o.kind:'Carapace',rar:+o.rar||6,hp:String(o.hp??''),fx:String(o.fx??''),
-  subs:(Array.isArray(o.subs)?o.subs:[]).map(x=>({s:String(x&&x.s||''),v:String((x&&x.v)??'')}))};ruNormalize(r);return r};
+  subs:(Array.isArray(o.subs)?o.subs:[]).map(x=>{let s=String(x&&x.s||''),v=String((x&&x.v)??'');const m={'Damage Reduction Factor':2,'Damage Reduction':8}[s];/* saved before Armor: the factor was typed in percent, the flat one as is */if(m){s='Armor';v=String(Math.round((parseFloat(v)||0)*m*100)/100)}return{s,v}})};ruNormalize(r);return r};
 const ruVec=r=>{const v=new Array(D).fill(0),K=RUD.kinds[r.kind],add=(k,t)=>{if(I[k]!==undefined)v[I[k]]+=ruNum(k,t)};
   add(RUD.main,r.hp);add(K.fixed,r.fx);r.subs.forEach(x=>{if(x.s)add(x.s,x.v)});return v};
 let RUNES=[],RU_ON=false;
@@ -187,14 +202,13 @@ function metrics(T,p){
   const hit=(M1BASE*(p.mm||1)+p.base+g('Additional Damage'))*(1+g('Additional Damage Factor'))*M1K;
   const cp=Math.min(1,Math.max(0,p.cc+g('Crit Chance'))),m=1+CRITBASE+p.cb+g('Crit Damage Factor');
   const hp=(p.hp+g('Max Health'))*(1+g('Max Health Factor'));
-  const r=g('Damage Reduction Factor'),eff=r<=.4?r:.4+.2*(1-Math.exp(-(r-.4)/.2));
+  const A=Math.max(0,g('Armor'));
   let s=g('Movement Speed Factor');if(s>.25)s=.25+(s-.25)*.4;
   const L=FISH_LUCK0+g('Fishing Luck Factor'),W=FISH_CATS.map(c=>c[0]*(c[3]?1+L:1)),WS=W.reduce((a,b)=>a+b),
     avg=i=>W.reduce((a,w,k)=>a+w*FISH_CATS[k][i],0)/WS,
     fish=60*avg(1)/(6.5/(FISH_BITE0*(1+g('Bite Speed Factor')))+FISH_GAP+avg(2));
-  return{fish,hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp/Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)),0)/p.hs.length),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:1-Math.exp(p.hs.reduce((a,h)=>a+Math.log(Math.max(1,h-g('Damage Reduction'))*(1-eff)/h),0)/p.hs.length),cp,m}}
-function hitSizes(){const lo=5,hi=500,n=9;return Array.from({length:n},(_,i)=>lo*Math.pow(hi/lo,i/(n-1)))}
-function params(){const a=skBase();return{hs:hitSizes(),base:a.base,cc:a.cc,cb:a.cb,hp:a.hp,sta:TREE.base.sta,bp:TREE.base.block,goal:$('goal').value,
+  return{fish,hit,crit:hit*m,exp:hit*(1+cp*(m-1)),hp,def:hp*(1+A/ARMOR_K),sta:p.sta+g('Max Stamina'),bp:p.bp+g('Block Points'),spd:1+Math.min(s,.4),dr:A/(A+ARMOR_K),cp,m}}
+function params(){const a=skBase();return{base:a.base,cc:a.cc,cb:a.cb,hp:a.hp,sta:TREE.base.sta,bp:TREE.base.block,goal:$('goal').value,
   fd:skVecs().fd,...moreParams()}}
 /* the stats the Stat totals panel shows as final values (base and multipliers included); any other stat is its plain total plus the tree stats kept in the base fields */
 const FINM={'Max Health':M=>M.hp,'Max Stamina':M=>M.sta,'Block Points':M=>M.bp,'Crit Chance':M=>M.cp,'Crit Damage Factor':M=>M.m-1-CRITBASE};
@@ -302,7 +316,7 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ,ok){
   return{set:bs,cut}}
 const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(PCT(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
 /* order of the Stat totals list, the same as the game's stat screen read left to right, top to bottom; stats not listed follow in their usual order and Sun Immunity is last */
-const SORD=['Max Health','Damage Reduction','Damage Reduction Factor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
+const SORD=['Max Health','Armor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
 const sRank=k=>k==='Sun Immunity'?1e3:SORD.includes(k)?SORD.indexOf(k):SORD.length;
 const n2=(x,d=1)=>(Math.round(x*10**d)/10**d).toLocaleString('en',{maximumFractionDigits:d});
 const GOALS={exp:['Average damage',v=>n2(v,2)],hit:['Non-CRIT hit damage',v=>n2(v,2)],crit:['CRIT hit damage',v=>n2(v,2)],def:['Survivability (hits you can take, any hit size)',v=>n2(v,2)],dr:['Damage reduction',v=>n2(v*100,1)+'%'],fish:['Fishing value per minute',v=>n2(v,0)]};
@@ -447,7 +461,7 @@ async function runCore(force){/* without force only the setting lists are refres
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
   const FIN=M=>{const o={};for(const k in FINM)o[k]=GRND[k]?GRND[k](FINM[k](M)):FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
-    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):fmt(k,A[d]),
+    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):k==='Armor'?fmt(k,A[d])+' ('+Math.round(100*Math.max(0,A[d])/(Math.max(0,A[d])+ARMOR_K))+'%)':fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
       const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};
@@ -492,7 +506,7 @@ const pgSecs=[...document.querySelectorAll('#items-cats .cat')];
 const gfmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen/.test(k))return(Math.round((1+v)*10000)/10000)+'x';
   if(k==='Crit Chance'||k==='Crit Resistance'){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}const x=Math.round(v*100)/100;return(x>0?'+':'')+x};
 /* short stat names, shown on the Suggested build cards only; a stat not listed here falls back to its full name */
-const SHORT={'Max Health':'HP','Damage Reduction':'DMG Reduct','Damage Reduction Factor':'DMG Reduct%','Block Points':'Block','Block Regen':'Block Regen','Additional Damage':'DMG','Additional Damage Factor':'DMG%','Crit Chance':'Crit Rate','Crit Damage Factor':'Crit DMG','Armor Penetration Factor':'Armor PEN','Breathing Damage Factor':'Breathing DMG%','Max Stamina':'Stamina','Stamina Regen Speed':'Stamina Regen','Movement Speed Factor':'Movement SPD','Run Speed Factor':'Run SPD','Breath Duration Factor':'Lung Capacity','Sun Immunity':'Sun Immune','Max Health Factor':'Health%','Health Regen Speed':'Health Regen','Crit Resistance':'Crit Resist','Illumination':'Illuminate','Fishing Luck Factor':'Fish Luck%','Bite Speed Factor':'Bite SPD%','Cold Immunity':'Cold Immune','Evil Art Damage Factor':'Evil Art DMG%','Attack Speed Factor':'ATK SPD%','Cooldown Reduction Factor':'Cooldown%','Quest Exp Factor':'Quest EXP%'};
+const SHORT={'Max Health':'HP','Block Points':'Block','Block Regen':'Block Regen','Additional Damage':'DMG','Additional Damage Factor':'DMG%','Crit Chance':'Crit Rate','Crit Damage Factor':'Crit DMG','Armor Penetration Factor':'Armor PEN','Breathing Damage Factor':'Breathing DMG%','Max Stamina':'Stamina','Stamina Regen Speed':'Stamina Regen','Movement Speed Factor':'Movement SPD','Run Speed Factor':'Run SPD','Breath Duration Factor':'Lung Capacity','Sun Immunity':'Sun Immune','Max Health Factor':'Health%','Health Regen Speed':'Health Regen','Crit Resistance':'Crit Resist','Illumination':'Illuminate','Fishing Luck Factor':'Fish Luck%','Bite Speed Factor':'Bite SPD%','Cold Immunity':'Cold Immune','Evil Art Damage Factor':'Evil Art DMG%','Attack Speed Factor':'ATK SPD%','Cooldown Reduction Factor':'Cooldown%','Quest Exp Factor':'Quest EXP%'};
 const stRow=(k,v)=>`<li title="${attr(k)}"><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i><span class="fn">(${esc(k)})</span><span class="sn">${esc(SHORT[k]||k)}</span></i></li>`;
 const stList=o=>{const ks=Object.keys(o).filter(k=>o[k]);return ks.length?`<ul class="d-st">${ks.map(k=>stRow(k,o[k])).join('')}</ul>`:'<p class="hint">No stats.</p>'};
 const opts=(a,v)=>a.map(x=>`<option value="${x[0]}"${x[0]===v?' selected':''}>${x[1]}</option>`).join('');

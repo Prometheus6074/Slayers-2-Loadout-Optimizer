@@ -46,30 +46,34 @@ const gLabel=v=>!v?'Nothing':v.startsWith('s:')?v.slice(2):GL.find(g=>g[0]===v)[
 const gIcon=v=>{const id=v&&(DATA.si||{})[v.startsWith('s:')?v.slice(2):GI[v]];return`<span class="si">${id?`<img src="icons/${id}.webp" alt="" onerror="this.remove()">`:''}</span>`};
 /* goals that were merged into a stat; saved settings still say the old name */
 const OLDG={hp:'s:Max Health',spd:'s:Movement Speed Factor'};
-const okGoal=v=>typeof v==='string'&&(v in OLDG||GL.some(g=>g[0]===v)||(v.startsWith('s:')&&GST.includes(v.slice(2))));
+const okGoal=v=>typeof v==='string'&&(v in OLDG||GL.some(g=>g[0]===v)||(v.startsWith('s:')&&GST.includes(v.slice(2))||v==='s:Sun Immunity'));/* Sun Immunity is offered for minimums only */
 let gT;/* the hidden input the open modal edits; its button is the next element */
 function setGoalV(el,v){if(typeof el==='string')el=$(el);v=OLDG[v]||v;if(v&&!okGoal(v))v='';if(!v&&el.id!=='goal2')v='exp';el.value=v;if(el.id==='goal2'){if(v)$('g2-on').checked=true;$('g2-wrap').hidden=!$('g2-on').checked}el.nextElementSibling.innerHTML=gIcon(v)+`<span>${gLabel(v)}</span>`}
 const setGoal2=v=>setGoalV('goal2',v);
 const g2Opt=(v,t)=>`<button type="button" class="btn g2-o${v===gT.value?' on':''}" data-g2="${v}">${gIcon(v)}<span>${t}</span></button>`;
-const openGoal=el=>{gT=el;const two=el.id==='goal2';$('g2-title').textContent=two?'Secondary maximization':el.id==='goal'?'Maximize':'Minimum';$('g2-hint').hidden=!two;$('g2-body').innerHTML=`<div class="g2-l">${two?g2Opt('','Nothing'):''}<div class="g2-h">Metrics</div>${GL.map(([v,t])=>g2Opt(v,t)).join('')}<div class="g2-h">Stats</div>${GST.map(k=>g2Opt('s:'+k,SHORT[k]||k)).join('')}</div>`;$('goal2-dlg').showModal()};
+const openGoal=el=>{gT=el;const two=el.id==='goal2';$('g2-title').textContent=two?'Secondary maximization':el.id==='goal'?'Maximize':'Minimum';$('g2-hint').hidden=!two;$('g2-body').innerHTML=`<div class="g2-l">${two?g2Opt('','Nothing'):''}<div class="g2-h">Metrics</div>${GL.map(([v,t])=>g2Opt(v,t)).join('')}<div class="g2-h">Stats</div>${(el.className==='fl-k'?[...GST,'Sun Immunity']:GST).map(k=>g2Opt('s:'+k,SHORT[k]||k)).join('')}</div>`;$('goal2-dlg').showModal()};
 $('goal-btn').onclick=()=>openGoal($('goal'));$('goal2-btn').onclick=()=>openGoal($('goal2'));
 /* Settings toggle: on shows the secondary button, off clears the secondary goal and hides it */
 $('g2-on').onchange=()=>{if(!$('g2-on').checked)$('goal2').value='';setGoal2($('goal2').value)};
 $('goal2-dlg').addEventListener('click',e=>{const b=e.target.closest('[data-g2]');
   if(b){setGoalV(gT,b.dataset.g2);if(gT.className==='fl-k')flUnit(gT.parentNode);saveSet();$('goal2-dlg').close()}else if(e.target===$('goal2-dlg')||e.target.closest('[data-dlg-close]'))$('goal2-dlg').close()});
 setGoalV('goal','exp');setGoal2('');
-const flUnit=d=>d.querySelector('.fl-u').textContent=unit(d.querySelector('.fl-k').value);
+/* a Sun Immunity row swaps the number box for a Yes / No switch; the box stays, hidden, holding 1 or 0 */
+const flUnit=d=>{const k=d.querySelector('.fl-k').value,sun=k==='s:Sun Immunity',n=d.querySelector('.fl-v'),t=d.querySelector('.fl-t'),c=t.firstElementChild;
+  if(sun&&n.value!=='0')n.value='1';else if(!sun&&d.dataset.sun)n.value='';d.dataset.sun=sun?'1':'';
+  c.checked=n.value==='1';t.lastElementChild.textContent=c.checked?'Yes':'No';
+  n.classList.toggle('hide',sun);t.classList.toggle('hide',!sun);d.querySelector('.fl-u').textContent=unit(k)};
 function addFloor(k,v){const d=document.createElement('div');d.className='fl';
-  d.innerHTML=`<input type="hidden" class="fl-k"><button type="button" class="btn sec-b fl-b"></button><input class="fl-v" type="number" step="any" placeholder="at least"><span class="fl-u"></span><button type="button" class="btn fl-x" aria-label="Remove minimum">\u00d7</button>`;
+  d.innerHTML=`<input type="hidden" class="fl-k"><button type="button" class="btn sec-b fl-b"></button><input class="fl-v" type="number" step="any" placeholder="at least"><label class="fl-t hide"><input type="checkbox" aria-label="Sun Immunity"><span></span></label><span class="fl-u"></span><button type="button" class="btn fl-x" aria-label="Remove minimum">\u00d7</button>`;
   setGoalV(d.querySelector('.fl-k'),k);
   d.querySelector('.fl-v').value=v??'';flUnit(d);$('floors').append(d)}
-const getMore=()=>({x:1,sun:$('min-sun').value,goal2:$('goal2').value,rows:[...document.querySelectorAll('#floors .fl')].map(d=>({k:d.querySelector('.fl-k').value,v:d.querySelector('.fl-v').value}))});
-function setMore(o){setGoal2(o.goal2||'');$('min-sun').value=o.sun||'';
+const getMore=()=>({x:1,goal2:$('goal2').value,rows:[...document.querySelectorAll('#floors .fl')].map(d=>({k:d.querySelector('.fl-k').value,v:d.querySelector('.fl-v').value}))});
+function setMore(o){setGoal2(o.goal2||'');
   const old=(k,v)=>!o.x&&k.startsWith('s:')&&MULT(k.slice(2))&&isFinite(parseFloat(v))?String(R6d(1+v/100)):v;/* saved when these were typed in percent */
-  $('floors').innerHTML='';(o.rows||[]).filter(r=>r.k!=='spd').forEach(r=>addFloor(r.k,old(r.k,r.v)))/* an old Movement speed minimum was in other units, so it is dropped */}
+  $('floors').innerHTML='';(o.rows||[]).filter(r=>r.k!=='spd').forEach(r=>addFloor(r.k,old(r.k,r.v)));if(o.sun)addFloor('s:Sun Immunity',o.sun==='Yes'?'1':'0')/* an old Movement speed minimum was in other units, so it is dropped */}
 /* Sun Immunity "Yes" is an ordinary minimum of 1; "No" cannot be one (more pieces never remove it), so run() drops those pieces instead */
-const moreParams=()=>{const m=getMore(),fl=m.rows.map(r=>({k:r.k,min:toVal(r.k,parseFloat(r.v))})).filter(x=>isFinite(x.min));
-  if(m.sun==='Yes')fl.push({k:'s:Sun Immunity',min:1});return{goal2:m.goal2,fl,noSun:m.sun==='No'}};
+const moreParams=()=>{const m=getMore(),no=r=>r.k==='s:Sun Immunity'&&r.v==='0';
+  return{goal2:m.goal2,fl:m.rows.filter(r=>!no(r)).map(r=>({k:r.k,min:toVal(r.k,parseFloat(r.v))})).filter(x=>isFinite(x.min)),noSun:m.rows.some(no)}};
 const MIN_BTN='<button type="button" class="btn set-min">Set minimum<span class="badge hide" data-minn></span></button>';
 const syncMin=()=>{const p=moreParams(),n=p.fl.length+(p.noSun?1:0);document.querySelectorAll('[data-minn]').forEach(b=>{b.textContent=n;b.classList.toggle('hide',!n)})};/* badge = minimums that have a number */
 /* a minimum needs a number: closing (X, backdrop, Esc) and adding another are held back until the empty row is filled or removed */
@@ -77,7 +81,8 @@ const emptyFl=()=>[...document.querySelectorAll('#floors .fl-v')].find(i=>!isFin
 const holdEmpty=()=>{const e=emptyFl();if(e)e.setAttribute('aria-invalid','true'),e.focus();return!!e};
 $('min-dlg').addEventListener('click',e=>{if((e.target===$('min-dlg')||e.target.closest('[data-dlg-close]'))&&!holdEmpty())$('min-dlg').close()});
 $('min-dlg').addEventListener('cancel',e=>{if(holdEmpty())e.preventDefault()});
-$('floors').addEventListener('input',e=>e.target.removeAttribute('aria-invalid'));
+$('floors').addEventListener('input',e=>{const t=e.target;t.removeAttribute('aria-invalid');
+  if(t.type==='checkbox'){const d=t.closest('.fl');d.querySelector('.fl-v').value=t.checked?'1':'0';flUnit(d);syncMin()}});
 document.addEventListener('click',e=>{if(e.target.closest('.set-min'))$('min-dlg').showModal()});
 $('fl-add').onclick=()=>{if(holdEmpty())return;addFloor();saveSet();syncMin();$('floors').lastElementChild.querySelector('.fl-v').focus()};
 $('floors').addEventListener('click',e=>{const b=e.target.closest('.fl-b');if(b)openGoal(b.previousElementSibling);const x=e.target.closest('.fl-x');if(x){x.parentNode.remove();saveSet();syncMin()}});

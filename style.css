@@ -28,6 +28,7 @@ input[type=checkbox]:checked{--knob:var(--accink);background-color:var(--acc);ba
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}
 .hide{display:none!important}
+.fl-t{display:flex;align-items:center;gap:6px;cursor:pointer}
 .fl{display:grid;grid-template-columns:1fr 90px 1ch auto;gap:6px;align-items:center}
 .wts{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:260px;overflow:auto}
 .hint{font-size:12px;color:var(--mute);margin:0}

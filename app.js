@@ -35,9 +35,11 @@ const saveEx=()=>{try{localStorage.setItem(EX_KEY,JSON.stringify([...exSet]))}ca
 const nz=(id,d)=>{const v=parseFloat($(id).value);return isNaN(v)?d:v};
 /* every goal the pickers offer: the metrics, then every stat total */
 const GL=[['exp','Average damage'],['hit','Non-CRIT hit damage'],['crit','CRIT hit damage'],['def','Survivability'],['dr','Damage reduction'],['fish','Fishing value per minute']];
-const PCT=k=>/Factor|Regen|Crit/.test(k)&&!/^Max(?! Health Factor)|Block Points/.test(k);
+/* how the game writes a stat (CAM > Global > StatNames): Factor and Regen stats as multipliers (1.044x), the two crit chances as percent, the rest flat */
+const MULT=k=>/Factor|Regen/.test(k),CHANCE=k=>k==='Crit Chance'||k==='Crit Resistance';
+const R6d=x=>Math.round(x*1e6)/1e6,toVal=(k,v)=>k==='dr'?v/100:!k.startsWith('s:')?v:MULT(k.slice(2))?R6d(v-1):CHANCE(k.slice(2))?v/100:v;/* a typed minimum as a stat value */
+const unit=k=>k==='dr'||(k.startsWith('s:')&&CHANCE(k.slice(2)))?'%':k.startsWith('s:')&&MULT(k.slice(2))?'x':'';
 const GST=ST.filter(k=>!BOOL.has(k)&&k!=='Max Health Factor');
-const gUnit=k=>k==='dr'||(k.startsWith('s:')&&PCT(k.slice(2)))?100:1;/* minimums are typed the way the numbers are shown: percent stats as percent */
 /* Both goals: a button that shows the choice and one modal to change it (gT = the one being edited); #goal / #goal2 (hidden) hold the values. Metrics borrow the icon of the stat they follow most */
 const GI={exp:'Additional Damage',hit:'Additional Damage',crit:'Crit Damage Factor',def:'Armor',dr:'Armor',fish:'Fishing Luck Factor'};
 const gLabel=v=>!v?'Nothing':v.startsWith('s:')?v.slice(2):GL.find(g=>g[0]===v)[1];
@@ -56,17 +58,20 @@ $('g2-on').onchange=()=>{if(!$('g2-on').checked)$('goal2').value='';setGoal2($('
 $('goal2-dlg').addEventListener('click',e=>{const b=e.target.closest('[data-g2]');
   if(b){setGoalV(gT,b.dataset.g2);if(gT.className==='fl-k')flUnit(gT.parentNode);saveSet();$('goal2-dlg').close()}else if(e.target===$('goal2-dlg')||e.target.closest('[data-dlg-close]'))$('goal2-dlg').close()});
 setGoalV('goal','exp');setGoal2('');
-const flUnit=d=>d.querySelector('.fl-u').textContent=gUnit(d.querySelector('.fl-k').value)===100?'%':'';
+const flUnit=d=>d.querySelector('.fl-u').textContent=unit(d.querySelector('.fl-k').value);
 function addFloor(k,v){const d=document.createElement('div');d.className='fl';
   d.innerHTML=`<input type="hidden" class="fl-k"><button type="button" class="btn sec-b fl-b"></button><input class="fl-v" type="number" step="any" placeholder="at least"><span class="fl-u"></span><button type="button" class="btn fl-x" aria-label="Remove minimum">\u00d7</button>`;
   setGoalV(d.querySelector('.fl-k'),k);
   d.querySelector('.fl-v').value=v??'';flUnit(d);$('floors').append(d)}
-const getMore=()=>({goal2:$('goal2').value,rows:[...document.querySelectorAll('#floors .fl')].map(d=>({k:d.querySelector('.fl-k').value,v:d.querySelector('.fl-v').value}))});
-function setMore(o){setGoal2(o.goal2||'');
-  $('floors').innerHTML='';(o.rows||[]).filter(r=>r.k!=='spd').forEach(r=>addFloor(r.k,r.v))/* an old Movement speed minimum was in other units, so it is dropped */}
-const moreParams=()=>{const m=getMore();return{goal2:m.goal2,fl:m.rows.map(r=>({k:r.k,min:parseFloat(r.v)/gUnit(r.k)})).filter(x=>isFinite(x.min))}};
+const getMore=()=>({x:1,sun:$('min-sun').value,goal2:$('goal2').value,rows:[...document.querySelectorAll('#floors .fl')].map(d=>({k:d.querySelector('.fl-k').value,v:d.querySelector('.fl-v').value}))});
+function setMore(o){setGoal2(o.goal2||'');$('min-sun').value=o.sun||'';
+  const old=(k,v)=>!o.x&&k.startsWith('s:')&&MULT(k.slice(2))&&isFinite(parseFloat(v))?String(R6d(1+v/100)):v;/* saved when these were typed in percent */
+  $('floors').innerHTML='';(o.rows||[]).filter(r=>r.k!=='spd').forEach(r=>addFloor(r.k,old(r.k,r.v)))/* an old Movement speed minimum was in other units, so it is dropped */}
+/* Sun Immunity "Yes" is an ordinary minimum of 1; "No" cannot be one (more pieces never remove it), so run() drops those pieces instead */
+const moreParams=()=>{const m=getMore(),fl=m.rows.map(r=>({k:r.k,min:toVal(r.k,parseFloat(r.v))})).filter(x=>isFinite(x.min));
+  if(m.sun==='Yes')fl.push({k:'s:Sun Immunity',min:1});return{goal2:m.goal2,fl,noSun:m.sun==='No'}};
 const MIN_BTN='<button type="button" class="btn set-min">Set minimum<span class="badge hide" data-minn></span></button>';
-const syncMin=()=>{const n=moreParams().fl.length;document.querySelectorAll('[data-minn]').forEach(b=>{b.textContent=n;b.classList.toggle('hide',!n)})};/* badge = minimums that have a number */
+const syncMin=()=>{const p=moreParams(),n=p.fl.length+(p.noSun?1:0);document.querySelectorAll('[data-minn]').forEach(b=>{b.textContent=n;b.classList.toggle('hide',!n)})};/* badge = minimums that have a number */
 /* a minimum needs a number: closing (X, backdrop, Esc) and adding another are held back until the empty row is filled or removed */
 const emptyFl=()=>[...document.querySelectorAll('#floors .fl-v')].find(i=>!isFinite(parseFloat(i.value)));
 const holdEmpty=()=>{const e=emptyFl();if(e)e.setAttribute('aria-invalid','true'),e.focus();return!!e};
@@ -107,21 +112,21 @@ const collVec=()=>total(TT.filter(t=>TOWN.has(t.i)).map(t=>tvec(t.cb)));
 /* runes: every rune you own lives on My items. Each one rolls its own stats, so they are typed in: HP + the kind's fixed stat + the substats its rarity allows.
    With "Include runes" on, the optimizer picks the best 3 of them */
 const RUD=DATA.runes,RU_KEY='ouwland-runes-owned',RU_OLD='ouwland-runes',RSLOTS=RUD.slots;
-const ruPct=k=>/Factor|Regen|Crit/.test(k)&&!/^Max|Block Points/.test(k);
-const RMULT=new Set(['Additional Damage Factor','Crit Damage Factor']);/* the game shows these on a rune as a multiplier (1.017x = +1.7%), so they are typed and shown that way */
+const ruPct=CHANCE;
 const ruRange=(k,rar)=>{const sc=RUD.rar[rar].scale,top=RUD.tops[k]*sc,low=(RUD.lows[k]??RUD.tops[k]/3)*sc;
   if(RUD.whole.includes(k)){const hi=Math.max(1,Math.round(top));return[Math.min(Math.max(Math.round(low),1),hi),hi]}
   return[Math.round(low*1000)/1000,Math.round(top*1000)/1000]};
-const ruShow=(k,x)=>RMULT.has(k)?Math.round((1+x)*1e4)/1e4:ruPct(k)?Math.round(x*1000)/10:x;
-const ruNum=(k,t)=>{const v=parseFloat(t);return isNaN(v)?0:RMULT.has(k)?Math.max(0,v-1):(ruPct(k)?v/100:v)};
+const ruShow=(k,x)=>MULT(k)?Math.round((1+x)*1e4)/1e4:ruPct(k)?Math.round(x*1000)/10:x;
+const ruNum=(k,t)=>{const v=parseFloat(t);return isNaN(v)?0:MULT(k)?Math.max(0,v-1):(ruPct(k)?v/100:v)};
 const ruOpts=r=>{const K=RUD.kinds[r.kind];return[...RUD.pool,...(K.own?[K.own]:[])].filter((k,i,a)=>I[k]!==undefined&&a.indexOf(k)===i&&k!==RUD.main&&k!==K.fixed)};
 function ruNormalize(r){const K=RUD.kinds[r.kind];if(!K.rar.includes(r.rar))r.rar=K.rar[K.rar.length-1];
   const n=RUD.rar[r.rar].lines;r.subs=r.subs.slice(0,n);while(r.subs.length<n)r.subs.push({s:'',v:''});
   const ok=ruOpts(r),seen=new Set();r.subs.forEach(x=>{if(!ok.includes(x.s)||seen.has(x.s))x.s='';if(x.s)seen.add(x.s)})}
 const ruName=r=>RUD.rar[r.rar].n+' '+r.kind+' Rune';
 const ruId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const ruMake=(o={})=>{const r={id:String(o.id||ruId()),kind:RUD.kinds[o.kind]?o.kind:'Carapace',rar:+o.rar||6,hp:String(o.hp??''),fx:String(o.fx??''),
-  subs:(Array.isArray(o.subs)?o.subs:[]).map(x=>{let s=String(x&&x.s||''),v=String((x&&x.v)??'');const m={'Damage Reduction Factor':2,'Damage Reduction':8}[s];/* saved before Armor: the factor was typed in percent, the flat one as is */if(m){s='Armor';v=String(Math.round((parseFloat(v)||0)*m*100)/100)}return{s,v}})};ruNormalize(r);return r};
+const ruMake=(o={})=>{const up=(k,v)=>!o.x&&MULT(k)&&k!=='Additional Damage Factor'&&k!=='Crit Damage Factor'&&parseFloat(v)?String(R6d(1+v/100)):v;/* saved when these were typed in percent */
+  const r={x:1,id:String(o.id||ruId()),kind:RUD.kinds[o.kind]?o.kind:'Carapace',rar:+o.rar||6,hp:String(o.hp??''),fx:String(o.fx??''),
+  subs:(Array.isArray(o.subs)?o.subs:[]).map(x=>{let s=String(x&&x.s||''),v=String((x&&x.v)??'');const m={'Damage Reduction Factor':2,'Damage Reduction':8}[s];/* saved before Armor: the factor was typed in percent, the flat one as is */if(m){s='Armor';v=String(Math.round((parseFloat(v)||0)*m*100)/100)}return{s,v:up(s,v)}})};r.fx=up(RUD.kinds[r.kind].fixed,r.fx);ruNormalize(r);return r};
 const ruVec=r=>{const v=new Array(D).fill(0),K=RUD.kinds[r.kind],add=(k,t)=>{if(I[k]!==undefined)v[I[k]]+=ruNum(k,t)};
   add(RUD.main,r.hp);add(K.fixed,r.fx);r.subs.forEach(x=>{if(x.s)add(x.s,x.v)});return v};
 let RUNES=[],RU_ON=false;
@@ -316,7 +321,10 @@ async function solve(C,f,S,fs,base,TQ,lb,RQ,ok){
   while(!it.next().done)await genYield(tok);
   GEN.set(1);
   return{set:bs,cut}}
-const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(PCT(k)){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}return String(Math.round(v*100)/100)};
+const fmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(MULT(k))return R6d(Math.round((1+v)*1e4)/1e4)+'x';
+  const c=CHANCE(k),x=c?Math.round(v*1000)/10:Math.round(v*100)/100;return(x>0?'+':'')+x+(c?'%':'')};
+/* a change or a bonus: always signed, so a multiplier stat reads +0.044x */
+const fmtD=(k,v)=>{if(!MULT(k))return fmt(k,v);const x=Math.round(v*1e4)/1e4;return(x>0?'+':'')+x+'x'};
 /* order of the Stat totals list, the same as the game's stat screen read left to right, top to bottom; stats not listed follow in their usual order and Sun Immunity is last */
 const SORD=['Max Health','Armor','Block Points','Block Regen','Additional Damage','Additional Damage Factor','Crit Chance','Crit Damage Factor','Armor Penetration Factor','Breathing Damage Factor','Max Stamina','Stamina Regen Speed','Movement Speed Factor','Run Speed Factor','Breath Duration Factor'];
 const sRank=k=>k==='Sun Immunity'?1e3:SORD.includes(k)?SORD.indexOf(k):SORD.length;
@@ -342,6 +350,7 @@ async function runCore(force){/* without force only the setting lists are refres
   $('f-rng').classList.add('hide');/* Smallest / Biggest hit are hidden; the defaults (5 and 500) always apply */
   let base0=DATA.items.filter(i=>!isW(i)),wb0=DATA.items.filter(i=>isW(i)&&(!i.rq||i.rq.includes(RACE)));
   if(exSet.size){base0=base0.filter(i=>!exSet.has(i.n));wb0=wb0.filter(i=>!exSet.has(i.n))}
+  if(p.noSun){base0=base0.filter(i=>!i.s['Sun Immunity']);wb0=wb0.filter(i=>!i.s['Sun Immunity'])}
   const items=$('owned').checked?base0.filter(i=>ownedSet.has(i.n)):base0;
   let C=items.map(i=>({...i,v:itv(i)})),fi=null,L=[];
   const on=$('lant').checked,auto=on&&$('lcalc').checked,sel=$('lantern');
@@ -375,7 +384,7 @@ async function runCore(force){/* without force only the setting lists are refres
   const tOn=$('tit').checked,rOn=$('runes-on').checked,SKV=skVecs(),BASE=total([tOn?collVec():new Array(D).fill(0),SKV.rv]);let TP=[],RP=[];
   if(tOn){const own=$('town').checked;
     const cand=TT.filter(t=>Object.keys(t.b).length&&!exSet.has('t:'+t.i)&&(!own||TOWN.has(t.i))).map(t=>({T:1,i:t.i,n:t.n,k:'Title',r:TR[t.r]||1,rar:t.r,lock:!TOWN.has(t.i),v:tvec(TOWN.has(t.i)?t.b:tadd(t.b,t.cb))}));
-    TP=cand}
+    TP=p.noSun?cand.filter(c=>!c.v[I['Sun Immunity']]):cand}
   if(rOn)RP=RUNES.map(r=>({R:1,id:r.id,n:ruName(r),k:'Rune',r:r.rar,rune:r,v:ruVec(r)})).filter(c=>c.v.some(x=>x>0));
   /* run('restore'): rebuild the saved build from the same candidate lists instead of searching; if any piece is gone (excluded, no longer owned) leave the screen as it is */
   let restored=null;
@@ -431,7 +440,7 @@ async function runCore(force){/* without force only the setting lists are refres
       if(r2.set)res=r2;else wch=w1}}
   $('o-res').classList.remove('sk-on');/* the first-visit skeleton goes away with the first real render */
   const out=$('out');$('lo-park').append($('lo-menu'));/* park the picker so the redraw below cannot delete it */
-  if(!res.set){out.innerHTML='<div class="empty">'+(p.fl.length?'No build reaches these minimums. '+MIN_BTN:'No items match these filters.')+'</div>';$('o-res').innerHTML='';$('o-score').innerHTML='';brk=null;$('o-body').classList.remove('has-res');syncLoBar();return false}
+  if(!res.set){out.innerHTML='<div class="empty">'+(p.fl.length||p.noSun?'No build reaches these minimums. '+MIN_BTN:'No items match these filters.')+'</div>';$('o-res').innerHTML='';$('o-score').innerHTML='';brk=null;$('o-body').classList.remove('has-res');syncLoBar();return false}
   const set=res.set.filter(c=>!c.T&&!c.R).sort((a,b)=>a.c.localeCompare(b.c)||a.k.localeCompare(b.k)),tis=res.set.filter(c=>c.T).sort((a,b)=>a.n.localeCompare(b.n)),rus=res.set.filter(c=>c.R).flatMap(c=>c.parts).sort((a,b)=>b.r-a.r||a.n.localeCompare(b.n));
   last={set:set.slice(),tis:tis.slice(),rus:rus.slice(),wch};
   const lo=LO.list[LO.sel],cur=lo.items.filter(c=>wOn||!isW(byName[c.n])).map(c=>vec(byName[c.n],c.t,c.rf)),
@@ -463,10 +472,10 @@ async function runCore(force){/* without force only the setting lists are refres
      every other stat is the plain total of its sources. Changes against the current loadout are in the same units. */
   const FIN=M=>{const o={};for(const k in FINM)o[k]=GRND[k]?GRND[k](FINM[k](M)):FINM[k](M);return o},
     fpct=k=>k==='Crit Chance'||k==='Crit Damage Factor',
-    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):k==='Armor'?fmt(k,A[d])+' ('+Math.round(100*Math.max(0,A[d])/(Math.max(0,A[d])+ARMOR_K))+'%)':k==='Haste'?fmt(k,A[d])+' ('+Math.round(100*(1-(A[d]>=0?100/(100+A[d]):1-A[d]/100)))+'%)':fmt(k,A[d]),
+    fv=(k,d,A,M)=>k in FIN(M)?(fpct(k)?fmt(k,FIN(M)[k]):n2(FIN(M)[k],2)):k==='Armor'?n2(A[d],0)+' ('+Math.round(100*Math.max(0,A[d])/(Math.max(0,A[d])+ARMOR_K))+'%)':k==='Haste'?fmt(k,A[d])+' ('+Math.round(100*(1-(A[d]>=0?100/(100+A[d]):1-A[d]/100)))+'%)':fmt(k,A[d]),
     fdl=(k,d,A,C,M,MC)=>{if(emp)return'';const fin=k in FIN(M),x=fin?FIN(M)[k]:A[d],y=fin?FIN(MC)[k]:C[d],t=x-y;
       if(Math.abs(t)<(fin?(fpct(k)?5e-4:5e-3):1e-9))return'';
-      const s=fin&&!fpct(k)?n2(t,2):fmt(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};
+      const s=fin&&!fpct(k)?n2(t,2):fmtD(k,t);return dl(/^[+-]/.test(s)||BOOL.has(k)?s:'+'+s,t>0?'up':'dn')};
   const sr=ST.map((k,d)=>[k,d]).sort((a,b)=>sRank(a[0])-sRank(b[0])).filter(([k,d])=>k!=='Max Health Factor'&&(TD[d]||(!emp&&TCD[d]))).map(([k,d])=>li(esc(k),fv(k,d,TD,mT),fdl(k,d,TD,TCD,mT,mC),false,`<span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span>`,` data-stat="${attr(k)}" role="button" tabindex="0" title="Show where this comes from"`)).join('');
   out.innerHTML=`<div class="head"><h2>Suggested build</h2><div class="head-r"><span id="lo-slot"></span><button type="button" class="btn pri" id="lo-equip" title="Equip suggested set to ${attr(loName(LO.sel))}">Equip to ${esc(loName(LO.sel))}</button></div></div>
   ${exNote}${res.cut?'<p class="warn">Search hit its time limit, so this may not be the exact best set.</p>':''}
@@ -505,8 +514,7 @@ $('pg-chips').innerHTML='<button type="button" class="btn hide" id="pg-exchip" a
 const pgRows=[];document.querySelectorAll('#items-cats .row').forEach(l=>{pgRows[+l.dataset.i]=l});
 const pgSecs=[...document.querySelectorAll('#items-cats .cat')];
 /* detail window: shown only while an item is selected, laid out like the game's item tooltip */
-const gfmt=(k,v)=>{if(BOOL.has(k))return'Yes';if(/Factor|Regen/.test(k))return(Math.round((1+v)*10000)/10000)+'x';
-  if(k==='Crit Chance'||k==='Crit Resistance'){const x=Math.round(v*1000)/10;return(x>0?'+':'')+x+'%'}const x=Math.round(v*100)/100;return(x>0?'+':'')+x};
+const gfmt=fmt;
 /* short stat names, shown on the Suggested build cards only; a stat not listed here falls back to its full name */
 const SHORT={'Max Health':'HP','Block Points':'Block','Block Regen':'Block Regen','Additional Damage':'DMG','Additional Damage Factor':'DMG%','Crit Chance':'Crit Rate','Crit Damage Factor':'Crit DMG','Armor Penetration Factor':'Armor PEN','Breathing Damage Factor':'Breathing DMG%','Max Stamina':'Stamina','Stamina Regen Speed':'Stamina Regen','Movement Speed Factor':'Movement SPD','Run Speed Factor':'Run SPD','Breath Duration Factor':'Lung Capacity','Sun Immunity':'Sun Immune','Max Health Factor':'Health%','Health Regen Speed':'Health Regen','Crit Resistance':'Crit Resist','Illumination':'Illuminate','Fishing Luck Factor':'Fish Luck%','Bite Speed Factor':'Bite SPD%','Cold Immunity':'Cold Immune','Evil Art Damage Factor':'Evil Art DMG%','Attack Speed Factor':'ATK SPD%','Quest Exp Factor':'Quest EXP%'};
 const stRow=(k,v)=>`<li title="${attr(k)}"><span class="si">${DATA.si&&DATA.si[k]?`<img src="icons/${DATA.si[k]}.webp" alt="" onerror="this.remove()">`:''}</span><b>${gfmt(k,v)}</b> <i><span class="fn">(${esc(k)})</span><span class="sn">${esc(SHORT[k]||k)}</span></i></li>`;
@@ -630,7 +638,7 @@ $('out').addEventListener('click',e=>{if(!e.target.closest('#lo-equip')||!last)r
 /* Skill Tree page: a slider for every stat that has levels, a switch for every single node. Built once, then updated in place so dragging a slider is not interrupted */
 const skBuilt={};
 const skRoman=n=>['','I','II','III'][n]||'';
-const skAmt=(b,x)=>b.pc?'+'+R6(Math.round(x*1000)/10)+'%':'+'+R6(Math.round(x*100)/100);
+const skAmt=(b,x)=>b.pc?fmt(b.t,x):'+'+R6(Math.round(x*100)/100);
 const skLvl=(b,n)=>b.st.slice(0,n).reduce((a,s)=>a+(s.s[Object.keys(b.st[0].s)[0]]||0),0);
 const skGrps=()=>[...new Set(TB.map(b=>b.grp))];
 const SK_TITLE={'Stats Vitality':'Health','Stats Endurance':'Stamina','Stats Guard':'Block','Stats Might':'Damage','Stats Technique':'Crit'};/* panel headings and the "Needs … Lv n" lines */
@@ -642,8 +650,8 @@ function skCardHtml(b){
   /* the unlock requirement is its own footer, pinned to the bottom of the card */
   return`<div class="tr-card" data-b="${attr(b.id)}"><div class="tr-top">${pic}<div class="tr-bd"><div class="tr-hd"><b class="tr-t" data-t></b><span class="tr-lv num" data-lv></span>${sw}</div><p class="tr-sub" data-sub></p>${rng}</div></div><p class="tr-need" data-need></p></div>`}
 /* Progress and Weapon mastery panels on the Skill Tree page */
-const prAmt=(k,v)=>{const nm=k.replace(/ Factor$/,'');return/Factor$|Regen Speed$/.test(k)?'+'+R6(Math.round(v*1000)/10)+'% '+nm:'+'+R6(v)+' '+nm},msNames=Object.keys(MASTERY.save).sort();
-const clAmt=(k,v)=>{if(BOOL.has(k))return k;const pc=/Factor$|Regen Speed$|Regen$/.test(k)&&!/^Max/.test(k),x=pc?R6(Math.round(v*1000)/10):R6(v);return(x>0?'+':'')+x+(pc?'% ':' ')+k};
+const prAmt=(k,v)=>fmt(k,v)+' '+k.replace(/ Factor$/,''),msNames=Object.keys(MASTERY.save).sort();
+const clAmt=(k,v)=>BOOL.has(k)?k:fmt(k,v)+' '+k;
 const clHtml=()=>`<div class="pr-side"><label>Clan<select data-cl><option value="">None</option>${[...new Set(CLANS.list.map(c=>c.g))].map(g=>`<optgroup label="${g}">${CLANS.list.filter(c=>c.g===g).map(c=>`<option value="${attr(c.n)}">${esc(c.n)}${c.a?' · '+esc(c.a):''}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="hint" data-cls></p></div>`;
 function clRefresh(){const s=document.querySelector('[data-cl]'),h=document.querySelector('[data-cls]'),c=clBy[CL];if(s.value!==CL)s.value=CL;
   h.textContent=c?Object.keys(c.s).map(k=>clAmt(k,c.s[k])).join(' · '):'No clan bonus'}
@@ -715,7 +723,7 @@ $('ru-cat').addEventListener('click',e=>{if(e.target.closest('#ru-add')){rdOpen(
 /* the window: RD = {id: the rune's id, or '' while adding, r: a working copy that is only kept on Save} */
 const rdlg=$('rune-dlg');let RD=null;
 function rdRow(k,val,f,j,ops){
-  const nm=`<span class="sr-ic">${k?siImg(k):''}</span><span class="sr-nm">${k?esc(k)+(RMULT.has(k)?' (x)':ruPct(k)?' (%)':''):'Pick a substat'}</span>`,
+  const nm=`<span class="sr-ic">${k?siImg(k):''}</span><span class="sr-nm">${k?esc(k)+(MULT(k)?' (x)':ruPct(k)?' (%)':''):'Pick a substat'}</span>`,
     left=ops?`<label class="sr-n sel${k?'':' empty'}">${nm}<svg class="sr-cv" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><select data-rd="ss" data-j="${j}" aria-label="Substat ${j+1}"><option value="">None</option>${ops.map(o=>`<option value="${attr(o)}"${o===k?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`:`<div class="sr-n">${nm}</div>`;
   return`<div class="sr">${left}<input type="number" step="any" min="0" inputmode="decimal" value="${attr(val)}" placeholder="${k?ruRg(k,RD.r.rar):''}" aria-label="${attr(k||'Substat')} value" ${k?'':'disabled '}data-rd="${f}"${j===undefined?'':` data-j="${j}"`}></div>`}
 function rdRender(){
@@ -756,8 +764,8 @@ const CHAIN={'Max Health':{base:()=>TREE.base.hp,fac:'Max Health Factor'},
   'Max Stamina':{base:()=>TREE.base.sta},
   'Block Points':{base:()=>TREE.base.block},
   'Crit Chance':{base:()=>TREE.base.crit,cap:1}};
-const sdPct=k=>fmt(k,1).slice(-1)==='%';
-const sdNum=(k,v,sign)=>{if(BOOL.has(k))return'Yes';if(sdPct(k))return fmt(k,v);const x=n2(v,2);return sign&&v>0?'+'+x:x};
+
+const sdNum=(k,v,sign)=>{if(BOOL.has(k))return'Yes';if(MULT(k)||CHANCE(k))return fmt(k,v);const x=n2(v,2);return sign&&v>0?'+'+x:x};
 function sdRows(k){
   const d=I[k],B=brk,hi=HI[d],rows=[];
   const agg=a=>hi?a.reduce((m,x)=>Math.max(m,x),0):R6(a.reduce((s,x)=>s+x,0));
